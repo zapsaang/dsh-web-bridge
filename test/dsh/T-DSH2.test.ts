@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ServerResponse } from 'node:http';
+import { join } from 'node:path';
 import { BOOTSTRAP_CSP, BOOTSTRAP_HTML } from '../../src/lib/bootstrap.js';
 import type { BridgeRuntime } from '../../src/lib/bridge.js';
-import { callBridge, headerValue, headerValues, startBridge, startUpstream } from '../http/helpers.js';
-import { authority, isolated, unauthorized } from './harness.js';
+import * as bridgePlugin from '../../src/dsh/index.js';
+import { callBridge, callSocket, headerValue, headerValues, startBridge, startUpstream } from '../http/helpers.js';
+import { cleanup, tempDir } from '../lifecycle/helpers.js';
+import { authority, isolated, send, unauthorized } from './harness.js';
 
 const NAV = { host: authority, 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' } as const;
 
@@ -14,7 +17,7 @@ test('T-DSH2 bootstraps through a real DSH instance: HTML, secured cookie, marke
   await using app = await isolated();
   const controller = new AbortController();
   const runtime: BridgeRuntime = {
-    endpoint: { port: app.port, authenticatedUrl: (base) => app.ctx.connection.authenticatedUrl(base) },
+    endpoint: { port: app.port, entryUrl: () => app.entryUrl() },
     authorities: [authority],
     signal: controller.signal,
   };
@@ -61,7 +64,7 @@ test('T-DSH2b bootstraps through a real DSH even when the access layer sends Aut
   // Given a real DSH behind the bridge
   await using app = await isolated();
   const runtime: BridgeRuntime = {
-    endpoint: { port: app.port, authenticatedUrl: (base) => app.ctx.connection.authenticatedUrl(base) },
+    endpoint: { port: app.port, entryUrl: () => app.entryUrl() },
     authorities: [authority],
     signal: new AbortController().signal,
   };
@@ -95,7 +98,7 @@ for (const scenario of [
     // Given a real DSH behind the bridge and the matching authority form
     await using app = await isolated(scenario.trusted);
     const runtime: BridgeRuntime = {
-      endpoint: { port: app.port, authenticatedUrl: (base) => app.ctx.connection.authenticatedUrl(base) },
+      endpoint: { port: app.port, entryUrl: () => app.entryUrl() },
       authorities: [scenario.authority],
       signal: new AbortController().signal,
     };
@@ -158,7 +161,7 @@ for (const [name, exchange] of [
       response.end(unauthorized);
     });
     const runtime: BridgeRuntime = {
-      endpoint: { port: upstream.port, authenticatedUrl: (base) => app.ctx.connection.authenticatedUrl(base) },
+      endpoint: { port: upstream.port, entryUrl: (baseUrl) => new URL(`?token=${encodeURIComponent(app.token())}`, baseUrl).href },
       authorities: [authority],
       signal: new AbortController().signal,
     };
@@ -178,3 +181,106 @@ for (const [name, exchange] of [
     }
   });
 }
+
+test('T-DSH2 native entry-url: production apply and rc Token bootstrap over UDS', async (t) => {
+  // Given the real production plugin, native Token, and observers that retain no credentials
+  await using app = await isolated();
+  let entryCollections = 0;
+  let nativeRequests = 0;
+  let exchanges = 0;
+  app.ctx.on('webserver/entry-url', () => { entryCollections += 1; });
+  app.ctx.on('webserver/request', async (request, _response, next) => {
+    nativeRequests += 1;
+    const url = new URL(request.url ?? '/', 'http://dsh.invalid');
+    if (url.searchParams.has('token')) exchanges += 1;
+    await next();
+  }, { prepend: true });
+  const dir = await tempDir();
+  t.after(() => cleanup(dir));
+  const socketPath = join(dir, 'bridge.sock');
+  const fiber = await app.ctx.plugin(bridgePlugin, { socketPath, authorities: [authority] });
+  await fiber.await();
+  try {
+    // When a marked navigation is ineligible, the live observer sees no entry or exchange
+    const ineligible = await callSocket(socketPath, {
+      path: '/?__dsh_bridge_retry=1', headers: { ...NAV },
+    });
+    assert.equal(ineligible.status, 401);
+    assert.equal(nativeRequests, 1, 'the native request observer is non-vacuous');
+    assert.equal(entryCollections, 0);
+    assert.equal(exchanges, 0);
+    // When an eligible navigation crosses the real Unix socket
+    const bootstrap = await callSocket(socketPath, { headers: { ...NAV } });
+    // Then native Token collected one entry and issued one secured cookie
+    assert.equal(bootstrap.status, 200);
+    assert.equal(bootstrap.body.toString('utf8'), BOOTSTRAP_HTML);
+    assert.equal(nativeRequests, 3, 'the observer saw both the navigation and its exchange');
+    assert.equal(entryCollections, 1);
+    assert.equal(exchanges, 1);
+    const issued = headerValues(bootstrap.rawHeaders, 'set-cookie');
+    assert.equal(issued.length, 1);
+    const cookie = issued[0] ?? '';
+    assert.ok(cookie.endsWith('; Secure'), 'production bootstrap appends Secure');
+    const pair = cookie.split(';', 1)[0] ?? '';
+    assert.ok(pair.startsWith('dsh-auth-'));
+    const retry = await callSocket(socketPath, {
+      path: '/?__dsh_bridge_retry=1', headers: { ...NAV, cookie: pair },
+    });
+    assert.equal(retry.status, 303);
+    assert.equal(headerValue(retry.rawHeaders, 'location'), '/');
+    const clean = await callSocket(socketPath, { headers: { host: authority, cookie: pair } });
+    assert.equal(clean.status, 200);
+    assert.notEqual(clean.body.toString('utf8'), BOOTSTRAP_HTML);
+    assert.equal(entryCollections, 1);
+    assert.equal(exchanges, 1);
+    // When native providers reload, another eligible navigation collects a fresh entry
+    await app.reload();
+    const reloaded = await callSocket(socketPath, { headers: { ...NAV } });
+    assert.equal(reloaded.status, 200);
+    assert.equal(reloaded.body.toString('utf8'), BOOTSTRAP_HTML);
+    assert.equal(entryCollections, 2);
+    assert.equal(exchanges, 2);
+    const reloadedIssued = headerValues(reloaded.rawHeaders, 'set-cookie');
+    assert.equal(reloadedIssued.length, 1);
+    assert.ok(reloadedIssued[0]?.endsWith('; Secure'), 'reloaded bootstrap also appends Secure');
+  } finally {
+    await fiber.dispose();
+  }
+});
+
+test('T-DSH2 native entry-url: removing Token resumes the native 401 with zero exchange', async (t) => {
+  // Given native entry/request observers and no Token provider at request time
+  await using app = await isolated();
+  let entryCollections = 0;
+  let nativeRequests = 0;
+  let tokenRequests = 0;
+  app.ctx.on('webserver/entry-url', () => { entryCollections += 1; });
+  app.ctx.on('webserver/request', async (request, _response, next) => {
+    nativeRequests += 1;
+    const url = new URL(request.url ?? '/', 'http://dsh.invalid');
+    if (url.searchParams.has('token')) tokenRequests += 1;
+    await next();
+  }, { prepend: true });
+  await app.tokenFiber.dispose();
+  const dir = await tempDir();
+  t.after(() => cleanup(dir));
+  const socketPath = join(dir, 'bridge.sock');
+  const native = await send(app.port, { headers: { ...NAV } });
+  assert.equal(native.status, 401);
+  assert.equal(nativeRequests, 1, 'the native request observer is non-vacuous');
+  const fiber = await app.ctx.plugin(bridgePlugin, { socketPath, authorities: [authority] });
+  await fiber.await();
+  try {
+    // When the production plugin asks its current providers for an entry
+    const response = await callSocket(socketPath, { headers: { ...NAV } });
+    // Then an empty entry result means no loopback exchange and no synthetic credential
+    assert.equal(response.status, 401);
+    assert.equal(response.body.toString('utf8'), native.body);
+    assert.equal(headerValues(response.rawHeaders, 'set-cookie').length, 0);
+    assert.equal(nativeRequests, 2);
+    assert.equal(entryCollections, 1);
+    assert.equal(tokenRequests, 0);
+  } finally {
+    await fiber.dispose();
+  }
+});

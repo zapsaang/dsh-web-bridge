@@ -52,7 +52,7 @@ export function makeRuntime(upstreamPort: number, overrides?: Partial<BridgeRunt
     endpoint: {
       host,
       port: upstreamPort,
-      authenticatedUrl: () => {
+      entryUrl: () => {
         throw new Error('exchange is out of scope for this test');
       },
     },
@@ -137,6 +137,40 @@ export function callBridge(port: number, options: {
     });
     request.on('error', reject);
     if (options.body !== undefined) request.write(options.body);
+    request.end();
+  });
+}
+
+export function callSocket(socketPath: string, options: {
+  readonly path?: string;
+  readonly headers: Record<string, string>;
+}): Promise<RawResponse> {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest({
+      socketPath,
+      path: options.path ?? '/',
+      headers: options.headers,
+      setHost: false,
+      agent: false,
+      signal: AbortSignal.timeout(5000),
+    });
+    request.on('response', (response) => {
+      response.on('error', reject);
+      const status = response.statusCode;
+      if (status === undefined) {
+        response.resume();
+        reject(new TypeError('HTTP response status is missing'));
+        return;
+      }
+      const chunks: Buffer[] = [];
+      response.on('data', (chunk: Buffer) => chunks.push(chunk));
+      response.on('end', () => resolve({
+        status,
+        rawHeaders: [...response.rawHeaders],
+        body: Buffer.concat(chunks),
+      }));
+    });
+    request.on('error', reject);
     request.end();
   });
 }

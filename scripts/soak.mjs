@@ -60,7 +60,7 @@ async function startStubBridge(socketPath, upstreamPort) {
   const runtime = {
     endpoint: {
       port: upstreamPort,
-      authenticatedUrl: () => {
+      entryUrl: () => {
         throw new Error('stub upstream never triggers exchange');
       },
     },

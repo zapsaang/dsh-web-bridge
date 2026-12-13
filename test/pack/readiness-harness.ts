@@ -56,11 +56,15 @@ export async function fixture(t: TestContext, options: {
   const upstream = await readinessUpstream();
   const ctx = new Context();
   let factoryCalls = 0;
-  ctx.provide('webServer', { host: '127.0.0.1', port: upstream.port });
-  ctx.provide('connection', { authenticatedUrl: (base: string) => {
+  ctx.provide('webServer', {
+    host: '127.0.0.1', port: upstream.port, protocol: 'http:',
+    getOrigin: () => `http://127.0.0.1:${upstream.port}`,
+  });
+  ctx.provide('connection', { trustedHosts: [authority] });
+  ctx.on('webserver/entry-url', (baseUrl, entries) => {
     factoryCalls += 1;
-    return `${base}?token=${token}`;
-  }, trustedHosts: [authority] });
+    entries.push({ label: 'readiness', url: `${baseUrl}?token=${token}`, open: false });
+  });
   const dependencies = readinessIo(socketPath, options.stage,
     options.disposeBeforeApplyResume ? () => { void fiber.dispose(); } : undefined);
   if (options.preBind) dependencies.holdOpenLock();

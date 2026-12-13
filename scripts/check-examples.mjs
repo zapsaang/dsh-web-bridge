@@ -40,13 +40,38 @@ function checkOverlay() {
   const rows = yaml.load(read('examples/overlay.example.yml'), { schema });
   requireCondition(Array.isArray(rows) && rows.length > 0, 'overlay must be a patch row list');
   const bridge = rows.find((row) => row?.id === 'dsh-web-bridge');
+  const webserver = rows.find((row) => row?.id === 'webserver');
+  const webRuntime = rows.find((row) => row?.id === 'web-runtime');
   const connection = rows.find((row) => row?.id === 'connection');
+  const token = rows.find((row) => row?.id === 'authentication-token');
   requireCondition(bridge !== undefined, 'overlay must contain the dsh-web-bridge row');
+  requireCondition(webserver !== undefined, 'overlay must contain the webserver row');
+  requireCondition(webRuntime !== undefined, 'overlay must contain the web-runtime row');
   requireCondition(connection !== undefined, 'overlay must contain the connection row');
+  requireCondition(token !== undefined, 'overlay must contain the authentication-token row');
   const socketPath = bridge.config?.socketPath;
   const authorities = bridge.config?.authorities;
   requireCondition(typeof socketPath === 'string' && socketPath.startsWith('/'), 'overlay socketPath must be absolute');
   requireCondition(Array.isArray(authorities) && authorities.length > 0, 'overlay must list at least one authority');
+  requireCondition(webserver.config?.host === '127.0.0.1', 'overlay webserver.host must stay on IPv4 loopback');
+  requireCondition(webserver.config?.port?.js === 'ctx.webStartup.port ?? 3080', 'overlay webserver.port must use webStartup.port');
+  requireCondition(webserver.config?.compression === 'gzip'
+    && webserver.config?.compressionLevel === 1
+    && webserver.config?.compressionThresholdBytes === 1024,
+  'overlay webserver row must restate its compression config');
+  requireCondition(webRuntime.config?.openBrowser === false && webRuntime.config?.printUrl === false
+    && webRuntime.config?.surfaceContext === true,
+  'overlay web-runtime row must restate startup publication config');
+  requireCondition(connection.config?.recovery !== null && typeof connection.config?.recovery === 'object'
+    && !Array.isArray(connection.config.recovery), 'overlay connection row must restate recovery');
+  requireCondition(connection.config?.maxRequestBodyBytes === 314572800,
+    'overlay connection row must restate maxRequestBodyBytes: 314572800');
+  requireCondition(connection.config?.cookieMaxAgeDays === undefined,
+    'overlay cookieMaxAgeDays must be on the authentication-token row, not connection');
+  requireCondition(token.config?.cookieMaxAgeDays === 30,
+    'overlay authentication-token row must restate cookieMaxAgeDays: 30');
+  requireCondition(token.config?.browserLogout === 'revoke' && token.config?.logoutCloseTimeoutMs === 3000,
+    'overlay authentication-token row must restate browserLogout and logoutCloseTimeoutMs');
   const trustedSource = String(connection.config?.trustedHosts?.js ?? '');
   for (const authority of authorities) {
     if (authority === 'localhost' || authority === '[::1]' || authority.startsWith('127.')) continue;

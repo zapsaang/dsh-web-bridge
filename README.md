@@ -2,7 +2,7 @@
 
 > **Unix domain socket reverse proxy and automatic native session bootstrap for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) Web, packaged as a Cordis plugin.**
 
-> **Status: Release Candidate (0.1.0-rc.6).** Production-ready reverse proxy contract with strict Unix socket lifecycle, native DSH session bootstrap, and multi-channel publishing verification. Pinned peers remain a verified compatibility baseline — see [Compatibility](#compatibility) before treating any of this as supported.
+> **Status: Release Candidate (0.1.0-rc.7) — UNVERIFIED candidate.** This candidate uses the exact peer pins below. It is not a compatibility or production-support claim until the full candidate release gate set passes; see [Compatibility](#compatibility).
 
 The bridge runs inside the DSH process, listens only on a Unix domain socket, and forwards to the DSH web server over loopback. Any access layer that can speak HTTP/1.1 over a Unix socket can front it: Nginx, Caddy, Cloudflare Tunnel, HAProxy, a local proxy, or a trusted local client. TLS, remote authentication, and access control stay in that layer. The bridge's own job is narrower: expose the socket safely, enforce an explicit Host allowlist, and complete DSH's native token exchange locally when a browser's page navigation hits `401` — so launch tokens never leave the machine and never appear in a remote URL, log, or address bar.
 
@@ -40,7 +40,7 @@ Maintainer-only material — local toolchain, the release gate, verification evi
                HTTP Loopback
                        │
                DSH Web Server
-                 127.0.0.1
+              HTTP loopback
 ```
 
 | Client request | Bridge behavior |
@@ -52,16 +52,16 @@ Maintainer-only material — local toolchain, the release gate, verification evi
 | `GET /?__dsh_bridge_retry=1` → upstream `200` | `303` to `/`, marker stripped |
 | API / SSE / WebSocket → upstream `401` | relayed to the client; no exchange |
 | WebSocket upgrade | handshake validated, then streamed both ways with `101` |
-| Token exchange fails | original `401` relayed unchanged; never an anonymous fallback |
+| Internal token exchange fails (including its `503`) | original `401` relayed unchanged; an outer upstream `503` is relayed directly; never an anonymous fallback |
 
 ## Features
 
 **Provided**
 
 - **Unix socket listener** with strict filesystem lifecycle: euid-owned parent, `flock` instance exclusion, stale-socket identification, inode and mode verification, and a readiness gate that refuses connections until checks complete.
-- **HTTP/1.1 proxying** to `127.0.0.1`, including streaming request/response bodies, SSE, and WebSocket upgrade (`101` relayed, frames piped both ways).
+- **HTTP/1.1 proxying** to a verified loopback listener (including 127/8, `::1`, and `localhost`), with streaming request/response bodies, SSE, and WebSocket upgrade (`101` relayed, frames piped both ways).
 - **Authority allowlist** — an explicit enumeration, matched case-insensitively against the request's single `Host` value.
-- **Native session bootstrap** — loopback-only token exchange using DSH's own `authenticatedUrl()` and a fixed-CSP re-navigation page.
+- **Native session bootstrap** — loopback-only token exchange using a fresh, strictly validated synchronous `webserver/entry-url` entry and a fixed-CSP re-navigation page.
 - **Header hygiene** — RFC hop-by-hop fields and `Connection`-nominated fields are removed both ways; proxy identity credentials (`Cf-Access-Jwt-Assertion` both ways, `Authorization` on the request direction) are stripped; protected `Connection` nominations are rejected.
 - **Bounded resources** — fixed connect/first-header/upload/exchange deadlines, no connection pooling to upstream, and no HTTP trailer support (a request carrying a `Trailer` header is refused with `501`; a response that announces trailers is refused with `502`, and a connection that ends with actual trailers is torn down).
 
@@ -71,11 +71,11 @@ Maintainer-only material — local toolchain, the release gate, verification evi
 - Remote user authentication, OIDC/SSO, user databases, RBAC, or multi-tenancy.
 - Any Cloudflare, Nginx, or Caddy API integration.
 - A custom session format, cookie signing, or token store.
-- A way to run without the DSH web server bound to `127.0.0.1`.
+- A way to bridge a non-loopback or HTTPS DSH listener.
 
 ## Architecture
 
-The bridge is one Cordis plugin row inside the DSH profile. It injects `connection` and `webServer`, reads `webServer.host`/`webServer.port`, and derives the exchange URL from `connection.authenticatedUrl()`.
+The bridge is one Cordis plugin row inside the DSH profile. It injects `connection` and `webServer`, verifies the HTTP loopback listener, and synchronously emits `webserver/entry-url` after each eligible `401`. Connection supplies the active Host/Origin fence, not the token source.
 
 ### Trust boundaries
 
@@ -91,16 +91,16 @@ Pinned peers (exact versions, no ranges):
 
 | Peer | Version |
 |---|---|
-| `@deepseek-ai/dsh` | `0.2.2-rc.5` |
-| `@deepseek-ai/cordis` | `4.1.0` |
-| `@deepseek-ai/schemastery` | `3.19.0` |
+| `@deepseek-ai/dsh` | `0.3.0-rc.1` |
+| `@deepseek-ai/cordis` | `4.2.0` |
+| `@deepseek-ai/schemastery` | `3.20.0` |
 
-Runtime: Node `>=24.21.0 <25` plus the util-linux `flock` system tool.
+Runtime: Node `>=24.22.3 <25` plus the util-linux `flock` system tool.
 
-Install into the web profile (the CLI forwards the remaining arguments to pnpm inside the profile directory):
+After candidate verification and publication, install into the web profile (the CLI forwards the remaining arguments to pnpm inside the profile directory):
 
 ```sh
-dsh plugin --profile web add @zapsaang/dsh-web-bridge@0.1.0-rc.6
+dsh plugin --profile web add @zapsaang/dsh-web-bridge@0.1.0-rc.7
 ```
 
 Prefer an explicit version or `@rc`, and check `npm view @zapsaang/dsh-web-bridge dist-tags --json` instead of assuming which tag points at the newest release.
@@ -151,7 +151,7 @@ Cordis patch semantics: **a row's config is replaced wholesale, not deep-merged*
 
 The group overlay only takes effect together with the matching group-mode tmpfiles line; enabling one without the other fails closed at startup.
 
-**DSH-side rows.** Restate the webserver / web-runtime / connection rows so the DSH web server stays on loopback and never prints a tokenized URL:
+**DSH-side rows.** Restate the webserver / web-runtime / connection / authentication-token rows so the DSH web server stays on loopback, never prints a tokenized URL, and retains the required transport and Token configuration:
 
 ```yaml
 - id: webserver
@@ -175,10 +175,18 @@ The group overlay only takes effect together with the matching group-mode tmpfil
   name: '@deepseek-ai/dsh-client-connection'
   inject: [webStartup]
   config:
+    recovery: {}
     trustedHosts: !!js "['dsh.example.com', ...ctx.webStartup.trustedHosts]"
+    maxRequestBodyBytes: 314572800
+- id: authentication-token
+  name: '@deepseek-ai/dsh-host-authentication-token'
+  config:
+    cookieMaxAgeDays: 30
+    browserLogout: revoke
+    logoutCloseTimeoutMs: 3000
 ```
 
-The `connection` row replaces its whole config too: the example shows the only key this deployment overrides. A deployment that also sets `recovery`, `cookieMaxAgeDays`, or `maxRequestBodyBytes` must restate those keys here, or they fall back to the schema defaults.
+Every DSH-side row replaces its whole config. On Connection, `recovery: {}` retains the default recovery policy and `maxRequestBodyBytes: 314572800` restates the 300 MiB buffered-request limit alongside `trustedHosts`. The bundle's Token row has no config by default, so its overlay restates every non-optional key: `cookieMaxAgeDays: 30`, `browserLogout: revoke`, and `logoutCloseTimeoutMs: 3000`. `logoutRealm` remains optional and unset here. `cookieMaxAgeDays` belongs only on `authentication-token`, never on `connection`.
 
 ## Configuration
 
@@ -218,14 +226,15 @@ Three deliberately different lists — do not mirror them:
 
 1. **bridge `authorities`** — the authorities the bridge may serve and bootstrap. This deployment's explicit admission list.
 2. **webStartup `trustedHosts`** — only the `--trusted-host` values named on this invocation. It is an input to the connection row, not a deployment list.
-3. **connection `trustedHosts`** — the active Host/Origin fence list: the public names plus any CLI extras. On DSH `0.2.2-rc` this is the authoritative list; the web-runtime row no longer carries one.
+3. **connection `trustedHosts`** — the active Host/Origin fence list: the public names plus any CLI extras. On the pinned DSH baseline this is the authoritative list; the web-runtime row does not carry one.
 
-At startup the bridge cross-checks every authority the way DSH's `/api` Host fence will judge the forwarded `Host`:
+At startup the bridge cross-checks every authority against the DSH `/api` Host-fence semantics:
 
 | Authority | `connection.trustedHosts` | Result |
 |---|---|---|
 | `dsh.example.com` | `['dsh.example.com']` | pass — a bare name covers any port |
 | `dsh.example.com` | `['dsh.example.com:8443']` | **fail** — a port-specific entry cannot cover a port-less authority |
+| `dsh.example.com` | `['dsh.example.com:80']` | **caveat** — default-port folding can pass the current startup check; see below |
 | `dsh.example.com:8443` | `['dsh.example.com:8443']` | pass — exact port |
 | `dsh.example.com:8443` | `['dsh.example.com']` | pass — a bare name covers any port |
 | `localhost:8080` | `[]` | pass — DSH accepts loopback directly |
@@ -233,7 +242,9 @@ At startup the bridge cross-checks every authority the way DSH's `/api` Host fen
 | `192.168.1.10:8443` | `['192.168.1.10:8443']` | pass — non-loopback must be listed |
 | `192.168.1.10:8443` | `[]` | **fail** — non-loopback and not listed |
 
-A missing or mismatched entry, or a `connection` without a trusted-host list, fails closed with `ERR_BRIDGE_AUTHORITY_TRUST` before any socket is created. CLI extras remain valid for the native fence but never become bridge-approved authorities.
+**Bare-name versus explicit `:80` caveat.** With bridge authority `example.com` and only `example.com:80` trusted, HTTP default-port folding can make the startup check pass even though DSH does not trust `example.com:9443`. This is a source-derived limitation, NOT RUN as a candidate runtime probe; startup success is not proof that every port is trusted.
+
+Except for that caveat, a missing or mismatched entry, or a `connection` without a trusted-host list, fails closed with `ERR_BRIDGE_AUTHORITY_TRUST` before any socket is created. CLI extras remain valid for the native fence but never become bridge-approved authorities.
 
 **Security premise for loopback authorities.** DSH accepts `Host: localhost`, `127.0.0.1`, `[::1]`, and its own bind address unconditionally. If one bridge is both reachable through a public proxy and configured with a loopback authority, and that proxy forwards the client's `Host` unchanged, an external request with `Host: localhost` can pass both fences and obtain a loopback-audience session cookie. Configure loopback authorities only when the socket is not fronted by an untrusted proxy; a public proxy must rewrite `Host` or reject names outside the allowlist.
 
@@ -241,8 +252,8 @@ A missing or mismatched entry, or a `connection` without a trusted-host list, fa
 
 In order, before the socket is created:
 
-1. `webServer.host === '127.0.0.1'` with an integer port in `1..65535`, otherwise `ERR_BRIDGE_LOOPBACK_GUARD`. A DSH bound to `::1` or a LAN address cannot be bridged today.
-2. every authority is trusted under those same fence semantics (loopback and the bind address excepted), otherwise `ERR_BRIDGE_AUTHORITY_TRUST`.
+1. `webServer.protocol === 'http:'`, a loopback `webServer.host` (including 127/8, `::1`/`[::1]`, and `localhost`), and an integer port in `1..65535`, otherwise `ERR_BRIDGE_LOOPBACK_GUARD`. A TLS/HTTPS listener or non-loopback address cannot be bridged.
+2. every authority passes the current trust cross-check (loopback and the bind address excepted), otherwise `ERR_BRIDGE_AUTHORITY_TRUST`; the explicit-`:80` caveat above still applies.
 3. the socket lease: path constraints → parent directory trust → lock identity → `flock` → stale reclaim → bind → chmod → inode/mode re-verification. See [Security Model](#security-model).
 
 Fixed, non-configurable budgets (overridable only by the internal runtime type, never by plugin config):
@@ -282,16 +293,17 @@ d /run/dsh-web 0700 dsh dsh -
 - **Lock and age discipline.** The `-` age field disables age-based cleanup. tmpfiles or systemd must never remove, replace, truncate, or age-clean the lock inode or its parent directory while any cooperating instance may be alive. If a unit uses `RuntimeDirectory`, set `RuntimeDirectoryPreserve=yes`; a failed competing unit stopping must not delete the active owner's inode. There must be no competing owner or chmod manager for the same path. Operator cleanup is allowed only after confirming all instances have stopped.
 - **Mode switch.** Changing strict to group or back is never an online operation. Stop all cooperating instances (every bridge instance and every connector), change the config overlay and the tmpfiles owner/group/mode together, refresh the connecting services' credentials (primary group and supplementary groups), then do a full start. Cordis pending restart, update, and reload do not perform this switch.
 - **Shutdown quarantine.** A shutdown that hits its deadline or a close error enters quarantine: the lease is held, no retry or reset is attempted, and replacement is blocked until the entire process stops (the OS then reaps the fds). Plan a full process stop, not a plugin swap, after any quarantined shutdown error.
-- **Readiness.** Ready means the lease checks completed: verified directory, lock acquired, bind, chmod, re-check. Listening or a live pid is not readiness, and connections made before ready are not served (they are destroyed).
+- **Socket readiness.** Ready means the lease checks completed: verified directory, lock acquired, bind, chmod, re-check. Listening or a live pid is not readiness, and connections made before ready are not served (they are destroyed).
+- **Token readiness and ingress gate.** Socket readiness does not prove Token's synchronous provider is registered. In an earlier intermediate `0.1.0-rc.7` boot under stock Node 24.22.3, an early eligible `401` found no `webserver/entry-url` provider; a later navigation after provider registration completed bootstrap, retry `303`, and clean `200`. The final candidate tarball installed into a fresh `DSH_HOME` then completed the same bootstrap on its first navigation, retry `303`, clean `200`, and a lease-releasing exit. The bridge still does not retry an early request, so before opening ingress require a fresh private/incognito navigation smoke test that reaches clean `200` after bootstrap and retry `303`; this scoped boot evidence is not deployment acceptance.
 - **Revocation limits.** Removing a member from the group, or any DAC change, does not close existing open connections and does not revoke already issued DSH cookies. Treat connection draining and cookie revocation as separate operational steps.
 - **ACL stance (deployment gate).** Every layer of the path, the socket, and the lock must carry only the base `user::` / `group::` / `other::` ACL entries, which are equivalent to the mode. Named entries, mask-only entries, and default ACLs at any layer are unsupported. mode/gid alone cannot exclude mask or named entries, so inspect every layer plus the socket plus the lock, read-only, with `getfacl -p <path>` (`-p` retains the leading slash on absolute paths, not relative paths; `setfacl -m` modifies ACLs and is not an inspection command) together with `stat`. The plugin does not detect ACLs; this is operator-side only, checked before enabling group mode.
-- **Evidence status.** Same-UID checks passed (configuration/group **24/24**, readiness **27/27**, and native pinned-DSH bootstrap **401 without a cookie / 200 with the issued cookie** for strict and both group directory modes), and the formal Linux group gate passes on CI (`groupPositive=4`, `strictNegative=2`). Cross-UID acceptance and deployment ACL/credential verification (A10) remain **NOT RUN**; full evidence and the gate tooling are in [`MAINTAINING.md`](https://github.com/zapsaang/dsh-web-bridge/blob/main/MAINTAINING.md#verification-evidence).
+- **Historical evidence status (0.1.0-rc.6 / DSH 0.2.2-rc.5).** Same-UID checks passed (configuration/group **24/24**, readiness **27/27**, and native pinned-DSH bootstrap **401 without a cookie / 200 with the issued cookie** for strict and both group directory modes), and the formal Linux group gate passes on CI (`groupPositive=4`, `strictNegative=2`). Cross-UID acceptance and deployment ACL/credential verification (A10) passed on the actual deployment on 2026-12-13 (path ACLs, connector GID `989`, cross-UID `401`/`403`/`EACCES`, real nginx ingress, real Chromium bootstrap, outer-edge denial); accepting an authenticated outer identity, revoking a real outer identity, and a physical device remain **NOT RUN**. Full evidence and the gate tooling are in [`MAINTAINING.md`](https://github.com/zapsaang/dsh-web-bridge/blob/main/MAINTAINING.md#verification-evidence).
 
 ### Request admission
 
 Every HTTP request, `checkContinue` request, and WebSocket upgrade passes the same admission step before any upstream connection:
 
-- a first `Host` header that WHATWG URL parsing accepts (Node keeps the first duplicate and DSH parses that same value), and an origin-form target (`/…`, not `//…`, no `#`, `\`, control characters, or spaces) — otherwise `400`;
+- exactly one `Host` header — missing or duplicate `Host` is `400`; its value must survive WHATWG URL parsing, and the target must be origin-form (`/…`, not `//…`, no `#`, `\`, control characters, or spaces) — otherwise `400`;
 - no `token` query parameter — otherwise `400` (a remote request can never use a launch token);
 - no `Connection` nomination of `host`, `origin`, `cookie`, `authorization`, `sec-fetch-*`, or `sec-websocket-*` — otherwise `400`;
 - `Host` must equal an `authorities` entry (case-insensitive) — otherwise `403`.
@@ -312,16 +324,18 @@ Verified `Host`, `Origin`, and fetch-metadata values are forwarded **unchanged**
 1. Only an eligible root document navigation triggers an exchange (exact predicate in [Authentication Bootstrap](#authentication-bootstrap)).
 2. API, SSE, and WebSocket requests keep DSH's native `401`; the bridge never manufactures a session for them.
 3. Remote `?token=` is rejected outright.
-4. The token exchange is loopback-only: `127.0.0.1:<dsh port>`, `Host` set to the browser's raw `Host` value, no other headers, `agent: false`.
-5. Only a structurally valid native session cookie is accepted (exactly one `Set-Cookie`, `dsh-auth-*`, `HttpOnly` with no value, no incoming `Secure`, `Path=/`, `SameSite=Strict`, positive `Max-Age`, canonical `Expires`, no `Domain`, no control characters).
+4. Each eligible `401` collects a fresh synchronous `webserver/entry-url` entry. The token exchange goes only to the verified loopback listener, with `Host` set to the browser's raw `Host` value, no other headers, and `agent: false`.
+5. Only a structurally valid native session cookie is accepted (exactly one `Set-Cookie`, `dsh-auth-*`, valueless `HttpOnly`, `Path=/`, `SameSite=Strict`, positive `Max-Age`, canonical `Expires`, no `Domain`, no control characters). Native `Secure` is allowed and is never duplicated.
 6. Re-retry is bounded by the `__dsh_bridge_retry` marker: a marked navigation that still gets `401` is relayed, never re-exchanged.
-7. A failed exchange returns the original unauthenticated response; there is no degraded or anonymous grant.
+7. A failed internal exchange, including an exchange `503`, returns the original unauthenticated `401`; there is no degraded or anonymous grant. An outer upstream `503` is relayed directly without an exchange.
 8. `HttpOnly`, `SameSite`, and the `Secure` policy are preserved as described above.
 9. Tokens, cookies, and full authenticated requests are never logged (see [Logging policy](#logging-policy)).
 
+**Revocation versus re-login.** Token persists revocation before disconnecting; acceptance must check old-cookie rejection and the state after a partial disconnect failure separately. A principal still authorized to obtain an entry URL can log in again, so revocation is not permanent external denial. Permanent denial belongs to the outer access layer and must result in zero requests to the bridge.
+
 ### HTTPS policy
 
-There is no explicit protocol check in the code. What actually enforces HTTPS in production is the unconditional `Secure` attribute appended to every `dsh-auth-*` `Set-Cookie`. This has a practical consequence: DSH's own loopback listener is plain HTTP and issues cookies without `Secure`; whether `http://localhost` can still store the rewritten cookie depends on each browser's loopback exception rules and has **not** been verified across browsers. Treat plain-HTTP localhost as a development-only experiment. Do not weaken the `Secure` policy for production.
+The bridge explicitly requires a plain-HTTP loopback DSH listener (`webServer.protocol === 'http:'`); a TLS/HTTPS listener fails startup. External HTTPS terminates at the access layer. Separately, every accepted `dsh-auth-*` cookie carries `Secure`: the bridge appends it when absent and preserves a native `Secure` attribute unchanged. Whether `http://localhost` stores that cookie depends on browser loopback rules and has **not** been verified across browsers. Treat plain-HTTP localhost as a development-only experiment and do not weaken the production `Secure` policy.
 
 ### Threat model (operational summary)
 
@@ -329,9 +343,9 @@ The bridge strips proxy identity credentials before they can reach DSH (`Cf-Acce
 
 ### Logging policy
 
-`src/` contains no logging calls at all. The only log-context helper, `redactLogContext`, unconditionally returns `[redacted]`, and `T-U9` pins that function — it does **not** pin "every log path", because there are none.
+There is no routine request logging, but the top-level `request`, `checkContinue`, `checkExpectation`, and `upgrade` catch paths call `logger.error` (`console.error` by default). `redactLogContext` emits only a safe error name/code or `[redacted]`; T-U9 and T-DSH-logging pin redaction, not an absence of logging.
 
-If logging is ever added, this stays the contract:
+All logging keeps this contract:
 
 - **Allowed:** startup/shutdown, socket path, owner/mode, DSH port, the first authority, bootstrap success/failure (error code only), upstream unavailability, dispose completion.
 - **Forbidden — must never appear in any log:** tokens, tokenized URLs, cookie values, `Cf-Access-Jwt-Assertion`, `Authorization`, complete `Cookie` headers.
@@ -352,7 +366,7 @@ Whatever fronts the bridge must satisfy all of these:
 
 ### Deployment examples
 
-Every example is repository-only (D4): `examples/` is **not** part of the npm tarball. [`scripts/check-examples.mjs`](https://github.com/zapsaang/dsh-web-bridge/blob/main/scripts/check-examples.mjs) statically checks each file against [`examples/overlay.example.yml`](https://github.com/zapsaang/dsh-web-bridge/blob/main/examples/overlay.example.yml) — same socket path and authority, plus the TLS/authentication/SSE/WebSocket directives each layer needs — on every CI run. It does **not** run `nginx -t` or `caddy validate`, so validate the copied file on the deployment host.
+Every example is repository-only (D4): `examples/` is **not** part of the npm tarball. [`scripts/check-examples.mjs`](https://github.com/zapsaang/dsh-web-bridge/blob/main/scripts/check-examples.mjs) statically checks each file against [`examples/overlay.example.yml`](https://github.com/zapsaang/dsh-web-bridge/blob/main/examples/overlay.example.yml) — same socket path and authority, plus the TLS/authentication/SSE/WebSocket directives each layer needs — on every CI run. It also runs `nginx -t` or `caddy validate` when that binary is on `PATH`, and prints SKIP otherwise; a SKIP is not a syntax PASS. Validate the copied file on the deployment host regardless.
 
 | Access layer | Files | TLS | External authentication | Streaming |
 |---|---|---|---|---|
@@ -426,11 +440,11 @@ Client navigation to /
 
 Everything else — API calls, SSE, WebSocket upgrades, sub-pages, POSTs, uploads — is relayed without any exchange, so an unauthenticated one keeps DSH's native `401`.
 
-**The exchange.** The bridge asks `connection.authenticatedUrl()` for a fresh process-token URL, extracts `token`, and issues one `GET /?token=…` to `127.0.0.1:<dsh port>` with only `Host: <browser's raw Host>` as a header, on a fresh connection, with a 2 s total deadline. It accepts the result only if the response is `303` with `Location: ./`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, and exactly one structurally valid `dsh-auth-*` `Set-Cookie`. The response body is never read.
+**The exchange.** After each eligible `401`, the bridge synchronously emits `webserver/entry-url` with the current `webServer` as subject, the clean root returned by `webServer.getOrigin()`, and a fresh entries array. It does not subscribe to or cache entries, and Connection is not consulted for a token URL. The bridge accepts exactly one entry and discards the entire result if a synchronous listener throws. The entry must be a root URL same-origin with the verified HTTP loopback listener, with no userinfo or fragment and a query containing exactly one non-empty `token`. Only the token is extracted; the listener still determines the connection destination. Asynchronous or mixed entry providers are unsupported. The bridge then issues one `GET /?token=…` to the verified loopback host and port with only `Host: <browser's raw Host>` as a header, on a fresh connection, with a 2 s total deadline that includes entry collection. It requires `303`, exactly one `Cache-Control: no-store`, exactly one `Referrer-Policy: no-referrer`, exactly one structurally valid `dsh-auth-*` `Set-Cookie`, and exactly one syntactically valid `Location` URI-reference. Native DSH emits `Location: ./`; the bridge also accepts `/` and other valid URI-references but never follows them. A native cookie may already carry `Secure`. The response body is never read.
 
-**On success** the browser receives a fixed `200` page: `text/html; charset=utf-8`, `cache-control: no-store`, `referrer-policy: no-referrer`, a CSP pinning the SHA-256 of its single inline script (`default-src 'none'`, `base-uri 'none'`), and the session cookie with `Secure` appended. The inline script calls `location.replace('/?__dsh_bridge_retry=1')`.
+**On success** the browser receives a fixed `200` page: `text/html; charset=utf-8`, `cache-control: no-store`, `referrer-policy: no-referrer`, a CSP pinning the SHA-256 of its single inline script (`default-src 'none'`, `base-uri 'none'`), and the session cookie carrying `Secure`. The inline script calls `location.replace('/?__dsh_bridge_retry=1')`.
 
-**On failure** (factory error, non-`303`, invalid cookie, transport error, timeout, or cancellation) the original upstream `401` is relayed untouched. Nothing is cached and no partial session is stored.
+**On failure** (entry collection or validation failure, non-`303` internal exchange status including `503`, invalid cookie, transport error, or timeout) the original upstream `401` is relayed untouched. Cancellation instead tears down the in-flight path. An outer upstream `503` is not exchange-eligible and is relayed directly. Nothing is cached and no partial session is stored.
 
 **Retry guard.** A navigation carrying `__dsh_bridge_retry=1` is never exchanged again; if DSH answers it with `200`, the bridge converts that to `303 /` and strips the marker, so a successful bootstrap leaves a clean URL and a failed one cannot loop.
 
@@ -438,9 +452,9 @@ Everything else — API calls, SSE, WebSocket upgrades, sub-pages, POSTs, upload
 
 | Symptom / code | Likely cause | Fix |
 |---|---|---|
-| `ERR_BRIDGE_LOOPBACK_GUARD` | DSH web server is not on `127.0.0.1`, or has no valid port | set `webserver.host: '127.0.0.1'`; `::1` is not supported |
-| `ERR_BRIDGE_AUTHORITY_TRUST` | an authority is not covered by `connection.trustedHosts` under DSH semantics, or the list is absent/not a string array | add a covering entry (a bare name covers any port); restart |
-| `ERR_BRIDGE_AUTHORITY_TRUST` while a port-specific trusted entry exists | a `host:port` trusted entry cannot cover a port-less authority | add the bare name too, or make the authority carry the port |
+| `ERR_BRIDGE_LOOPBACK_GUARD` | DSH web server is not HTTP on a supported loopback address, or has no valid port | use an HTTP listener on 127/8, `::1`, or `localhost`; TLS/HTTPS and non-loopback listeners are not supported |
+| `ERR_BRIDGE_AUTHORITY_TRUST` | an authority is not covered by `connection.trustedHosts` under DSH semantics, or the list is absent/not a string array | add a covering entry (a bare name covers any port); restart; review the explicit-`:80` caveat |
+| `ERR_BRIDGE_AUTHORITY_TRUST` while a port-specific trusted entry exists | a non-default `host:port` trusted entry cannot cover a port-less authority | add the bare name too, or make the authority carry the port |
 | `ValidationError: authorities is required; ...` | the overlay omitted `authorities` | add at least one authority, e.g. the public hostname |
 | `authorities entry "..." is not a bare host[:port] authority` | the entry is a spelling WHATWG parsing would rewrite or refuse (userinfo, path, percent-encoding, IDN, shorthand IPv4, non-canonical IPv6, zero-padded or out-of-range port) | write the parsed form exactly, e.g. `host`, `host:port`, or `[v6]:port` |
 | `ERR_BRIDGE_LEASE_PATH` | path not absolute, contains `..`, exceeds 107 UTF-8 bytes, or contains NUL | use a short absolute path |
@@ -458,22 +472,31 @@ Everything else — API calls, SSE, WebSocket upgrades, sub-pages, POSTs, upload
 
 ## Compatibility
 
-The exact peers above are a compatibility **proposal**; do not publish them as a support claim until the gates pass against that version.
+This candidate and its exact peer pins are a compatibility **proposal**, not a support claim. It remains **UNVERIFIED** until the full gates pass against the pinned trio; earlier PASS/PARTIAL evidence below is historical and does not verify this candidate.
 
 ### DSH contract anchors
 
-The bridge relies on exactly these DSH behaviors and fails closed if they change:
+The native DSH contract and the bridge's accepted response boundary are distinct:
 
-- `ctx.connection.authenticatedUrl()` returns a tokenized loopback URL;
-- `GET /?token=<t>` answers `303` with `Location: ./`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, and one `dsh-auth-*` cookie;
+- a synchronous `webserver/entry-url` emission on the current `webServer`, using `getOrigin()` and fresh entries, yields exactly one strictly validated same-origin root entry with one non-empty token;
+- native `GET /?token=<t>` answers `303` with `Location: ./`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, and one `dsh-auth-*` cookie;
+- the bridge accepts one syntactically valid `Location` URI-reference, including `./` and `/`, and accepts a structurally valid native cookie with or without `Secure`;
 - `401` semantics for unauthenticated requests;
 - authority-bound cookies;
-- `ctx.webServer.host`/`ctx.webServer.port`, with the web server bound to `127.0.0.1`;
-- the active `connection` trusted-host list that drives the Host/Origin fence.
+- `ctx.webServer.protocol`/`host`/`port`, with an HTTP server bound to a supported loopback address;
+- the active `connection` trusted-host list that drives the Host/Origin fence, not token creation.
 
-If DSH removes or changes any of these, the bridge must stop auto-bootstrap and return the original `401` — never synthesize cookies, read the signing secret, inject a fixed token, or bypass DSH auth.
+If DSH removes or changes these outside the stated acceptance boundary, the bridge must stop auto-bootstrap and return the original `401` — never synthesize cookies, read the signing secret, inject a fixed token, or bypass DSH auth.
 
 ### Migration notes
+
+### 0.1.0-rc.7 Specifications and Migration
+
+Version `0.1.0-rc.7` follows the repository's next-RC synchronization convention and advances the candidate peer trio to `@deepseek-ai/dsh` `0.3.0-rc.1`, Cordis `4.2.0`, and Schemastery `3.20.0`. This is an **UNVERIFIED candidate**, not a published compatibility claim.
+
+**DSH 0.3.0-rc.1 migration.** Connection no longer supplies the bridge's token URL. After every eligible `401`, the bridge synchronously emits `webserver/entry-url` on the current `webServer` with the `getOrigin()` root and fresh entries. It accepts exactly one strictly validated same-origin root entry, extracts only its token, and never subscribes to or caches entries.
+
+**Whole-row overlay migration.** Connection restates `recovery`, `trustedHosts`, and `maxRequestBodyBytes`. The `authentication-token` row restates `cookieMaxAgeDays: 30`, `browserLogout: revoke`, and `logoutCloseTimeoutMs: 3000`; `logoutRealm` is optional. Moving `cookieMaxAgeDays` to Connection is invalid because Token owns Cookie lifetime.
 
 ### 0.1.0-rc.6 Specifications and Migration
 
@@ -481,7 +504,7 @@ Version `0.1.0-rc.6` advances the pinned compatibility baseline to `@deepseek-ai
 
 **DSH 0.2.1-rc migration.** The web-runtime row (`@deepseek-ai/dsh-web-app`) no longer owns `trustedHosts`, and the `webRuntime` service is gone. The connection row (`@deepseek-ai/dsh-client-connection`) owns the Host/Origin fence and its active `trustedHosts` list. This bridge therefore injects `[connection, webServer]` and cross-checks `authorities` against the live connection list. A deployment overlay written for an older alpha that still puts `trustedHosts` on the web-runtime row must move that key to the `connection` row; current web-runtime schemas reject the old key.
 
-**DSH 0.2.2-rc.1 migration.** The 0.2.1-rc contract is unchanged: the connection-owned Host/Origin fence, `authenticatedUrl()`, `ctx.webServer.host/port`, and the token-exchange/401 semantics all still match. The peer pins move together to DSH `0.2.2-rc.1`, Cordis `4.1.0`, and Schemastery `3.19.0`. Cordis 4.1.0 fixes the `ctx.plugin()` wrapper-`restart()` defect that T-DSH4b used to pin, so that test now asserts the fixed ordering (consumers see the service only after its async `Service.init` settles).
+**DSH 0.2.2-rc.1 migration.** The historical 0.2.1-rc contract was unchanged: the connection-owned Host/Origin fence, `ctx.webServer.host/port`, and the token-exchange/401 semantics still matched that baseline. The peer pins moved together to DSH `0.2.2-rc.1`, Cordis `4.1.0`, and Schemastery `3.19.0`. Cordis 4.1.0 fixed the `ctx.plugin()` wrapper-`restart()` defect that T-DSH4b used to pin, so that test asserted the fixed ordering (consumers saw the service only after its async `Service.init` settled).
 
 ### 0.1.0-rc.5 Specifications and Migration
 
@@ -519,14 +542,14 @@ Version `0.1.0-alpha.7` rolls up architecture improvements since `0.1.0-alpha.6`
 
 After any DSH upgrade, before claiming compatibility:
 
-1. Rerun the **T-DSH contract probes** against the new pinned installation (focused runner, `.test-dist-probes`): token exchange `303`+cookie shape (T-DSH1), cookie matrix (T-DSH5), rotation/reactivation semantics (T-DSH6/7/10), trust fence (T-DSH8), `authorizeIndex` method matrix (T-DSH9), Cordis lifecycle (T-DSH4/4b).
+1. Rerun the **T-DSH contract probes** against the new pinned installation (focused runner, `.test-dist-probes`): synchronous entry collection with `printUrl: false` and `openBrowser: false`, the no-Token negative control, token exchange `303`+cookie shape (T-DSH1), cookie matrix (T-DSH5), rotation/reactivation semantics (T-DSH6/7/10), trust fence (T-DSH8), the real static/Token HTTP method and cookie/token matrix (T-DSH9), and Cordis lifecycle (T-DSH4/4b). The removed `authorizeIndex` helper is not a contract anchor.
 2. Rerun the **T-B browser layer** (focused runner, `.test-dist-browser`).
 3. Rerun the full local release gate — commands, prerequisites, and what counts as PASS/BLOCKED are in [`MAINTAINING.md`](https://github.com/zapsaang/dsh-web-bridge/blob/main/MAINTAINING.md#local-release-gate-all-green-before-packing).
 4. Recheck the contract anchors above.
 
 ### Deployment verification gates
 
-Status of the deployment verification gates. "PASS (test layer)" means the behavior is pinned by an automated test layer in this repository; it is not production evidence. NOT RUN gates list their missing prerequisites honestly — none may be claimed from synthetic substitutes.
+For the current candidate, every deployment acceptance gate is **NOT RUN**. T-P2 covers an isolated profile only. Other PASS/PARTIAL rows below are historical `0.1.0-rc.6` / DSH `0.2.2-rc.5` evidence. Automated tests do not establish production readiness.
 
 | Gate | Status | Evidence / missing prerequisite |
 |---|---|---|
@@ -538,13 +561,13 @@ Status of the deployment verification gates. "PASS (test layer)" means the behav
 | V5 clean browser | NOT RUN | Requires an effective `printUrl: false` deployment and an incognito Access login end-to-end. Test-layer anchor: T-B layer with stub Access (PASS). |
 | V6 stale recovery | NOT RUN | Requires deployment-state cookie tampering / secret rotation. Test-layer anchors: T-DSH6, T-DSH10 against pinned DSH (PASS). |
 | V7 real-device browsers | NOT RUN | Requires physical iOS/Android (incl. PWA) and desktop dual-hostname plus loopback-direct regression. |
-| T-P2 bundle activation | PARTIAL | Verified in an isolated profile (`dsh plugin --profile web add` of the real tarball): new bundle selected by default, disabled bundle not re-enabled on re-add, plain package without `dsh.bundle.patch` gets no row, inserted row shape exact. Runtime boot of the profile is BLOCKED on this machine by a DSH CLI native-addon failure (`node-addon-require-builtin`, pre-plugin-load, identical with and without the bridge) — unrelated to the bridge; rerun where the DSH CLI boots. |
+| T-P2 bundle activation | PARTIAL | Historical isolated-profile tarball checks verified default selection, no re-enable of a disabled bundle, no row without `dsh.bundle.patch`, and the inserted row shape. An intermediate `0.1.0-rc.7` isolated real CLI boot under stock Node 24.22.3 observed socket readiness before Token provider registration: an early eligible `401` had no provider, while a later independent navigation completed bootstrap, retry `303`, clean `200`, and lease release. The bridge did not retry the early request. This is not final-tarball or deployment acceptance. |
 
-V1 failure stops the deployment. The gate table was last reviewed on 2026-11-08.
+V1 failure stops the deployment. The gate table was last reviewed on 2026-12-13.
 
 ### Real-environment acceptance records
 
-Date-stamped deployment evidence. Test-layer PASS and static example checks are not production evidence; each NOT RUN row names the missing prerequisite.
+Date-stamped historical deployment evidence; no current-candidate acceptance run is recorded. Test-layer PASS and static example checks are not production evidence; each NOT RUN row names the missing prerequisite.
 
 | Item | Status | Date | Missing prerequisite |
 |---|---|---|---|
@@ -561,9 +584,9 @@ No row may be upgraded from synthetic substitutes. Deployment A10 (path ACLs, co
 
 Recording an acceptance run: date, access-layer version and config hash, bridge/DSH versions, `nginx -t` or `caddy validate` output for the copied file, and the four probes (first visit, session-expiry recovery, SSE, WebSocket). For a denied identity, record that the access layer rejected the request and that the bridge observed **zero** requests.
 
-### Stability evidence
+### Historical stability evidence
 
-A shortened **2-hour soak** of the HTTP/SSE/WebSocket profile completed with **0 readiness failures**, flat file descriptors, and a flat JS heap; the full **24-hour** soak is **NOT RUN**. Under sustained high-churn traffic, deploy with `MALLOC_ARENA_MAX=2`: the resident-memory growth observed in that soak was attributed to glibc malloc arena retention, not a bridge leak. Full evidence, toolchain, and reproduction notes live in [`MAINTAINING.md`](https://github.com/zapsaang/dsh-web-bridge/blob/main/MAINTAINING.md#verification-evidence).
+No current-candidate soak is recorded. Historical `0.1.0-rc.1` evidence includes a clean **24-hour bounded soak** with 0 readiness failures, bounded RSS and JS heap, and flat file descriptors under `MALLOC_ARENA_MAX=2`; it does not verify this candidate. Full evidence, toolchain, and reproduction notes live in [`MAINTAINING.md`](https://github.com/zapsaang/dsh-web-bridge/blob/main/MAINTAINING.md#verification-evidence).
 
 ## License
 

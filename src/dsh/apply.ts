@@ -6,6 +6,18 @@ import { acquire, cancelled, type LeaseIo, type SocketLease } from '../lib/socke
 import { isAuthorityTrusted, isLoopbackHost, parseAuthority } from '../lib/authority.js';
 import { handleCheckContinue, handleRequest, handleUpgrade, redactLogContext, type BridgeRuntime } from '../lib/bridge.js';
 
+interface WebEntryUrl {
+  readonly label: string;
+  readonly url: string;
+  readonly open: boolean;
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    'webserver/entry-url'(baseUrl: string, entries: WebEntryUrl[]): void;
+  }
+}
+
 export interface BridgeLogger {
   readonly error: (message: string, context?: unknown) => void;
 }
@@ -39,25 +51,37 @@ function assertAuthorityTrust(ctx: Context, authorities: readonly string[], bind
   }
 }
 
-function connectionUrlFactory(ctx: Context): (baseUrl: string) => string {
-  const value: unknown = ctx.get('connection');
-  return (baseUrl: string): string => {
-    if (typeof value !== 'object' || value === null || !('authenticatedUrl' in value)
-      || typeof value.authenticatedUrl !== 'function') throw new BridgeNotImplementedError();
-    const result: unknown = value.authenticatedUrl.call(value, baseUrl);
-    if (typeof result !== 'string') throw new BridgeNotImplementedError();
-    return result;
+function entryUrlFactory(ctx: Context): (baseUrl: string) => string {
+  return (listenerBase: string): string => {
+    const value: unknown = ctx.get('webServer');
+    if (typeof value !== 'object' || value === null || !('getOrigin' in value) || typeof value.getOrigin !== 'function') {
+      throw new BridgeNotImplementedError();
+    }
+    const baseUrl: unknown = value.getOrigin.call(value);
+    if (typeof baseUrl !== 'string') throw new BridgeNotImplementedError();
+    const listener = new URL(listenerBase);
+    const rawOrigin = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
+    if (rawOrigin !== listener.origin && !(listener.port === '' && rawOrigin === `${listener.origin}:80`)) {
+      throw new BridgeNotImplementedError();
+    }
+    const entries: WebEntryUrl[] = [];
+    ctx.emit(value, 'webserver/entry-url', baseUrl, entries);
+    const entry = entries[0];
+    if (entries.length !== 1 || entry === undefined) throw new BridgeNotImplementedError();
+    const entryUrl: unknown = entry.url;
+    if (typeof entryUrl !== 'string') throw new BridgeNotImplementedError();
+    return entryUrl;
   };
 }
 
 function webServerBinding(ctx: Context): { readonly host: string; readonly port: number } {
   const value: unknown = ctx.get('webServer');
-  if (typeof value !== 'object' || value === null || !('host' in value) || !('port' in value)) {
+  if (typeof value !== 'object' || value === null || !('host' in value) || !('port' in value) || !('protocol' in value)) {
     throw new BridgeLoopbackGuardError();
   }
-  const { host, port } = value;
+  const { host, port, protocol } = value;
   if (typeof host !== 'string' || !isLoopbackHost(host) || typeof port !== 'number'
-    || !Number.isInteger(port) || port < 1 || port > 65535) {
+    || !Number.isInteger(port) || port < 1 || port > 65535 || protocol !== 'http:') {
     throw new BridgeLoopbackGuardError();
   }
   return { host, port };
@@ -95,7 +119,7 @@ export function makeApply(dependencies: {
     });
     ctx.effect(() => cleanup);
     const runtime: BridgeRuntime = {
-      endpoint: { host: binding.host, port: binding.port, authenticatedUrl: connectionUrlFactory(ctx) },
+      endpoint: { host: binding.host, port: binding.port, entryUrl: entryUrlFactory(ctx) },
       authorities: config.authorities,
       signal: controller.signal,
     };

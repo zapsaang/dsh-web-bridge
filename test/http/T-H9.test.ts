@@ -26,7 +26,7 @@ describe('T-H9 two authorities bootstrap independently', () => {
     });
     const runtime = makeRuntime(upstream.port, {
       authorities: ['dsh.example.com', 'dsh2.example.com'],
-      endpoint: { port: upstream.port, authenticatedUrl: () => `http://127.0.0.1:${upstream.port}/?token=stub-token` },
+      endpoint: { port: upstream.port, entryUrl: () => `http://127.0.0.1:${upstream.port}/?token=stub-token` },
     });
     const bridge = await startBridge(runtime);
     try {
@@ -67,7 +67,7 @@ describe('T-H9 two authorities bootstrap independently', () => {
       authorities: ['dsh.example.com', 'dsh2.example.com'],
       endpoint: {
         port: upstream.port,
-        authenticatedUrl: () => {
+        entryUrl: () => {
           factoryCalls += 1;
           return `http://127.0.0.1:${upstream.port}/?token=stub-token`;
         },

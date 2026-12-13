@@ -15,8 +15,10 @@ import { cleanup, requestOverSocket, tempDir } from '../lifecycle/helpers.js';
 
 async function assemble(socketPath: string, authority: string): Promise<Context> {
   const ctx = new Context();
-  ctx.provide('webServer', { host: '127.0.0.1', port: 18777 });
-  ctx.provide('connection', { authenticatedUrl: () => 'http://127.0.0.1/', trustedHosts: [authority] });
+  ctx.provide('webServer', {
+    host: '127.0.0.1', port: 18777, protocol: 'http:', getOrigin: () => 'http://127.0.0.1:18777',
+  });
+  ctx.provide('connection', { trustedHosts: [authority] });
   const fiber = await ctx.plugin(bridge, { socketPath, authorities: [authority] });
   await fiber.await();
   return ctx;
@@ -91,8 +93,10 @@ test('T-P3 group: resolved plugin readiness implies a 0660 socket carrying the p
   const socketPath = join(dir, 'bridge.sock');
   // When
   const ctx = new Context();
-  ctx.provide('webServer', { host: '127.0.0.1', port: 18777 });
-  ctx.provide('connection', { authenticatedUrl: () => 'http://127.0.0.1/', trustedHosts: ['probe-p3.example.test'] });
+  ctx.provide('webServer', {
+    host: '127.0.0.1', port: 18777, protocol: 'http:', getOrigin: () => 'http://127.0.0.1:18777',
+  });
+  ctx.provide('connection', { trustedHosts: ['probe-p3.example.test'] });
   const fiber = await ctx.plugin(bridge, { socketPath, authorities: ['probe-p3.example.test'], socketAccess: 'group' });
   await fiber.await();
   t.after(() => ctx.fiber.dispose());

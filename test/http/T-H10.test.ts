@@ -17,7 +17,7 @@ describe('T-H10 retry marker scope, byte-level strip and conversion discipline',
     const bridge = await startBridge(makeRuntime(upstream.port, {
       endpoint: {
         port: upstream.port,
-        authenticatedUrl: () => {
+        entryUrl: () => {
           factoryCalls += 1;
           return `http://127.0.0.1:${upstream.port}/?token=stub-token`;
         },
@@ -118,7 +118,7 @@ describe('T-H10 retry marker scope, byte-level strip and conversion discipline',
     const bridge = await startBridge(makeRuntime(upstream.port, {
       endpoint: {
         port: upstream.port,
-        authenticatedUrl: () => {
+        entryUrl: () => {
           factoryCalls += 1;
           return `http://127.0.0.1:${upstream.port}/?token=stub-token`;
         },
@@ -154,7 +154,7 @@ describe('T-H10 retry marker scope, byte-level strip and conversion discipline',
     const bridge = await startBridge(makeRuntime(upstream.port, {
       endpoint: {
         port: upstream.port,
-        authenticatedUrl: () => {
+        entryUrl: () => {
           factoryCalls += 1;
           return `http://127.0.0.1:${upstream.port}/?token=stub-token`;
         },
@@ -196,7 +196,7 @@ describe('T-H10 retry marker scope, byte-level strip and conversion discipline',
       response.end(UNAUTHORIZED);
     });
     const bridge = await startBridge(makeRuntime(upstream.port, {
-      endpoint: { port: upstream.port, authenticatedUrl: () => `http://127.0.0.1:${upstream.port}/?token=stub-token` },
+      endpoint: { port: upstream.port, entryUrl: () => `http://127.0.0.1:${upstream.port}/?token=stub-token` },
     }));
     try {
       // When one eligible navigation is rejected

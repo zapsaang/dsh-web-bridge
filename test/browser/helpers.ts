@@ -135,7 +135,7 @@ export async function startFixture(options?: { readonly always401?: boolean }): 
   const upstream = await startDshStub(options);
   const bridge = await startBridge(makeRuntime(upstream.port, {
     authorities: [AUTHORITY],
-    endpoint: { port: upstream.port, authenticatedUrl: () => `http://127.0.0.1:${upstream.port}/?token=stub-token` },
+    endpoint: { port: upstream.port, entryUrl: () => `http://127.0.0.1:${upstream.port}/?token=stub-token` },
   }));
   const access = await startAccessStub(bridge.port);
   const browser = await launchBrowser(access.port);

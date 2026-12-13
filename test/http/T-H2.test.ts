@@ -29,7 +29,7 @@ describe('T-H2 exchange mechanics and bootstrap response', () => {
     // Given an upstream that 401s navigations and answers the internal exchange per §6
     const upstream = await startBootstrapStub();
     const runtime = makeRuntime(upstream.port, {
-      endpoint: { port: upstream.port, authenticatedUrl: () => `http://127.0.0.1:${upstream.port}/?token=stub-token-1` },
+      endpoint: { port: upstream.port, entryUrl: () => `http://127.0.0.1:${upstream.port}/?token=stub-token-1` },
     });
     const bridge = await startBridge(runtime);
     try {
@@ -79,7 +79,7 @@ describe('T-H2 exchange mechanics and bootstrap response', () => {
       // Given the exchange-capable stub
       const upstream = await startBootstrapStub();
       const runtime = makeRuntime(upstream.port, {
-        endpoint: { port: upstream.port, authenticatedUrl: () => `http://127.0.0.1:${upstream.port}/?token=stub-token-b` },
+        endpoint: { port: upstream.port, entryUrl: () => `http://127.0.0.1:${upstream.port}/?token=stub-token-b` },
       });
       const bridge = await startBridge(runtime);
       try {
@@ -105,7 +105,7 @@ describe('T-H2 exchange mechanics and bootstrap response', () => {
     // Given the exchange-capable stub
     const upstream = await startBootstrapStub();
     const runtime = makeRuntime(upstream.port, {
-      endpoint: { port: upstream.port, authenticatedUrl: () => `http://127.0.0.1:${upstream.port}/?token=stub-token-2` },
+      endpoint: { port: upstream.port, entryUrl: () => `http://127.0.0.1:${upstream.port}/?token=stub-token-2` },
     });
     const bridge = await startBridge(runtime);
     try {
@@ -130,7 +130,7 @@ describe('T-H2 exchange mechanics and bootstrap response', () => {
     const runtime = makeRuntime(upstream.port, {
       endpoint: {
         port: upstream.port,
-        authenticatedUrl: () => {
+        entryUrl: () => {
           factoryCalls += 1;
           return `http://127.0.0.1:${upstream.port}/?token=stub-token-3`;
         },
@@ -169,7 +169,7 @@ describe('T-H2 exchange mechanics and bootstrap response', () => {
       response.end('dsh web authentication required; reopen the URL printed by dsh web.\n');
     });
     const runtime = makeRuntime(upstream.port, {
-      endpoint: { port: upstream.port, authenticatedUrl: () => `http://127.0.0.1:${upstream.port}/?token=stub-token-4` },
+      endpoint: { port: upstream.port, entryUrl: () => `http://127.0.0.1:${upstream.port}/?token=stub-token-4` },
     });
     const bridge = await startBridge(runtime);
     try {
@@ -206,7 +206,7 @@ describe('T-H2 exchange mechanics and bootstrap response', () => {
       response.end('dsh web authentication required\n');
     });
     const runtime = makeRuntime(upstream.port, {
-      endpoint: { port: upstream.port, authenticatedUrl: () => `http://127.0.0.1:${upstream.port}/?token=stub-token-5` },
+      endpoint: { port: upstream.port, entryUrl: () => `http://127.0.0.1:${upstream.port}/?token=stub-token-5` },
     });
     const bridge = await startBridge(runtime);
     try {

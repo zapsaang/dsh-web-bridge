@@ -36,8 +36,10 @@ test('T-DSH-logging: top-level request, upgrade, checkContinue, and checkExpecta
 
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
-  ctx.provide('webServer', { host: '127.0.0.1', port: 18777 });
-  ctx.provide('connection', { authenticatedUrl: () => 'http://127.0.0.1/?token=SECRET_TOKEN_LEAK', trustedHosts: ['dsh.example.com'] });
+  ctx.provide('webServer', {
+    host: '127.0.0.1', port: 18777, protocol: 'http:', getOrigin: () => 'http://127.0.0.1:18777',
+  });
+  ctx.provide('connection', { trustedHosts: ['dsh.example.com'] });
 
   await apply(ctx, {
     socketPath,

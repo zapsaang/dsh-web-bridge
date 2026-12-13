@@ -30,7 +30,7 @@ test('T-P4: engines and module format pin the declared runtime', () => {
   const json = manifest();
   // Then
   assert.equal(json.type, 'module');
-  assert.equal(json.engines.node, '>=24.21.0 <25', 'Node 24 runtime declaration (§10.2)');
+  assert.equal(json.engines.node, '>=24.22.3 <25', 'Node 24 runtime declaration (§10.2)');
   assert.match(json.packageManager, /^pnpm@/);
 });
 

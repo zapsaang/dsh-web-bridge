@@ -23,8 +23,16 @@ test('bridge reload: public UDS traffic and exclusive stable lease survive an AC
         finally { await cleanup(dir); }
       }
     });
-    ctx.provide('webServer', { host: '127.0.0.1', port: upstream.port });
-    ctx.provide('connection', { authenticatedUrl: (base: string) => `${base}?token=${token}`, trustedHosts: [authority] });
+    ctx.provide('webServer', {
+      host: '127.0.0.1', port: upstream.port, protocol: 'http:',
+      getOrigin: () => `http://127.0.0.1:${upstream.port}`,
+    });
+    ctx.provide('connection', { trustedHosts: [authority] });
+    let entryCalls = 0;
+    ctx.on('webserver/entry-url', (baseUrl, entries) => {
+      entryCalls += 1;
+      entries.push({ label: 'reload', url: `${baseUrl}?token=${token}`, open: false });
+    });
     const raw = Promise.withResolvers<Fiber>();
     ctx.on('internal/plugin', (fiber) => {
       if (fiber.runtime?.callback === bridge.apply && fiber.uid !== null) raw.resolve(fiber);
@@ -41,6 +49,7 @@ test('bridge reload: public UDS traffic and exclusive stable lease survive an AC
     const firstLock = await lstat(lockPath);
     kernelLock(socketPath);
     await successControls(socketPath, upstream);
+    assert.equal(entryCalls, 1, 'first activation collects a fresh entry');
 
     // When: restart ONLY the typed raw Fiber AFTER its first completed ACTIVE startup.
     await activeFiber.restart();
@@ -56,6 +65,7 @@ test('bridge reload: public UDS traffic and exclusive stable lease survive an AC
     assert.deepEqual([secondLock.dev, secondLock.ino], [firstLock.dev, firstLock.ino]);
     kernelLock(socketPath);
     await successControls(socketPath, upstream);
+    assert.equal(entryCalls, 2, 'reload collects a fresh entry instead of reusing the first activation');
     // Socket inode reuse is legal; final disposal must remove the socket and release the stable lock.
     await activeFiber.dispose();
     await assert.rejects(lstat(socketPath),

@@ -8,8 +8,8 @@ const NATIVE_COOKIE =
   'dsh-auth-stub=opaque-payload; Max-Age=2592000; Path=/; Expires=Thu, 07 Oct 2027 00:00:00 GMT; HttpOnly; SameSite=Strict';
 const NAV = { host: 'dsh.example.com', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' } as const;
 
-function exchangeOk(port: number): { port: number; authenticatedUrl: () => string } {
-  return { port, authenticatedUrl: () => `http://127.0.0.1:${port}/?token=stub-token` };
+function exchangeOk(port: number): { port: number; entryUrl: () => string } {
+  return { port, entryUrl: () => `http://127.0.0.1:${port}/?token=stub-token` };
 }
 
 describe('T-H4 response ownership of paused 401 and marked verification 200', () => {
@@ -95,6 +95,48 @@ describe('T-H4 response ownership of paused 401 and marked verification 200', ()
       assert.equal(exchangeClosed, true, 'exchange connection destroyed');
       assert.equal(original401Closed, true, 'paused 401 destroyed on cancel');
     } finally {
+      await bridge.close();
+      await upstream.close();
+    }
+  });
+
+  test('runtime disposal during the exchange cancels both upstream requests', { timeout: 10_000 }, async () => {
+    // Given close observers installed before either request can be cancelled
+    const exchangeStarted = Promise.withResolvers<void>();
+    const originalClosed = Promise.withResolvers<void>();
+    const exchangeClosed = Promise.withResolvers<void>();
+    const upstream = await startUpstream((request, response) => {
+      response.on('error', () => undefined);
+      if ((request.url ?? '').startsWith('/?token=')) {
+        response.once('close', () => exchangeClosed.resolve());
+        exchangeStarted.resolve();
+        return;
+      }
+      response.once('close', () => originalClosed.resolve());
+      response.writeHead(401, { 'cache-control': 'no-store' });
+      response.write('partial-401-body');
+    });
+    const controller = new AbortController();
+    const runtime = makeRuntime(upstream.port, {
+      endpoint: exchangeOk(upstream.port),
+      signal: controller.signal,
+    });
+    const bridge = await startBridge(runtime);
+    try {
+      const clientCompleted = callBridge(bridge.port, { headers: { ...NAV } }).then(
+        () => assert.fail('disposed client request must not complete normally'),
+        () => undefined,
+      );
+      await exchangeStarted.promise;
+      const allClosed = Promise.all([originalClosed.promise, exchangeClosed.promise, clientCompleted]);
+      // When disposal aborts the runtime while both upstream requests are in flight
+      controller.abort();
+      // Then both upstream close events and the downstream disconnect are observed
+      await allClosed;
+      assert.equal(upstream.requests.length, 2);
+      assert.equal(upstream.requests.filter(captured => captured.path.startsWith('/?token=')).length, 1);
+    } finally {
+      controller.abort();
       await bridge.close();
       await upstream.close();
     }

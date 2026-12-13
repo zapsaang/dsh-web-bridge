@@ -52,4 +52,12 @@
   name: '@deepseek-ai/dsh-client-connection'
   inject: [webStartup]
   config:
+    recovery: {}
     trustedHosts: !!js "['dsh.example.com', ...ctx.webStartup.trustedHosts]"
+    maxRequestBodyBytes: 314572800
+- id: authentication-token
+  name: '@deepseek-ai/dsh-host-authentication-token'
+  config:
+    cookieMaxAgeDays: 30
+    browserLogout: revoke
+    logoutCloseTimeoutMs: 3000

@@ -36,7 +36,7 @@ jobs:
           fetch-depth: 0 # ancestry check below needs origin/main
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '24.21.0'
+          node-version: '24.22.3'
       - name: Resolve the expected version from the trigger
         env:
           DISPATCH_VERSION: ${{ inputs.expected_version }}
@@ -68,7 +68,7 @@ jobs:
           import { execFileSync } from 'node:child_process';
           import { appendFileSync, chmodSync, lstatSync, mkdtempSync } from 'node:fs';
           import { dirname, join, resolve } from 'node:path';
-          assert.equal(process.versions.node, '24.21.0');
+          assert.equal(process.versions.node, '24.22.3');
           const [major, minor, patch] = execFileSync('npm', ['--version'], { encoding: 'utf8' }).trim().split('.').map(Number);
           assert.ok(major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1))), 'npm >=11.5.1 required');
           const home = resolve(process.env.HOME);
@@ -151,7 +151,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '24.21.0'
+          node-version: '24.22.3'
       - name: Resolve the expected version from the trigger
         id: version
         env:
@@ -184,7 +184,7 @@ jobs:
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           import { execFileSync } from 'node:child_process';
-          assert.equal(process.versions.node, '24.21.0');
+          assert.equal(process.versions.node, '24.22.3');
           const [major, minor, patch] = execFileSync('npm', ['--version'], { encoding: 'utf8' }).trim().split('.').map(Number);
           assert.ok(major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1))), 'npm >=11.5.1 required');
           JS
@@ -206,11 +206,11 @@ jobs:
           fetch-depth: 1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '24.21.0'
+          node-version: '24.22.3'
       - name: Install an npm CLI with OIDC dist-tag support
         shell: bash
         run: |
-          # Node 24.21.0 bundles npm 11.19.0; OIDC dist-tags need >=11.21.0 or >=12.2.0.
+          # Node 24.22.3 bundles npm 11.19.1; OIDC dist-tags need >=11.21.0 or >=12.2.0.
           npm install -g npm@11.21.1
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';

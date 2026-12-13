@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { access } from 'node:fs/promises';
+import { access, lstat, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { Context } from '@deepseek-ai/cordis';
@@ -19,43 +19,127 @@ function errorCode(error: unknown): string | undefined {
 
 async function assemble(host: string, port: number, socketPath: string): Promise<Context> {
   const ctx = new Context();
-  ctx.provide('webServer', { host, port });
-  ctx.provide('connection', { authenticatedUrl: () => 'http://127.0.0.1/', trustedHosts: ['dsh.example.com'] });
+  const urlHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  ctx.provide('webServer', { host, port, protocol: 'http:', getOrigin: () => `http://${urlHost}:${port}` });
+  ctx.provide('connection', { trustedHosts: ['dsh.example.com'] });
   await ctx.plugin(bridge, { socketPath, authorities: ['dsh.example.com'] });
   return ctx;
 }
 
-test('T-DSH3a: non-loopback webServer host fails closed without creating a UDS', async (t) => {
-  const dir = await tempDir();
-  t.after(() => cleanup(dir));
-  const socketPath = join(dir, 'bridge.sock');
-  const ctx = new Context();
-  t.after(() => ctx.fiber.dispose());
-  ctx.provide('webServer', { host: '0.0.0.0', port: 18777 });
-  ctx.provide('connection', { authenticatedUrl: () => 'http://127.0.0.1/', trustedHosts: [] });
+const LOCK_MARKER = 'pre-existing lock; startup guards must not touch it\n';
 
+async function assertStartupRejected(options: {
+  readonly ctx: Context;
+  readonly socketPath: string;
+  readonly expectedCode: string;
+  readonly authorities?: string[];
+  readonly preexistingLock?: boolean;
+}): Promise<void> {
+  const lockPath = `${options.socketPath}.lock`;
+  const before = options.preexistingLock
+    ? await writeFile(lockPath, LOCK_MARKER, { mode: 0o600 }).then(() => lstat(lockPath))
+    : undefined;
   await assert.rejects(
-    async () => ctx.plugin(bridge, { socketPath, authorities: ['dsh.example.com'] }),
-    (error: unknown) => errorCode(error) === 'ERR_BRIDGE_LOOPBACK_GUARD',
+    async () => options.ctx.plugin(bridge, {
+      socketPath: options.socketPath,
+      authorities: options.authorities ?? ['dsh.example.com'],
+    }),
+    (error: unknown) => errorCode(error) === options.expectedCode,
   );
-  await assert.rejects(access(socketPath), /ENOENT/, 'no UDS created when the guard trips');
+  await assert.rejects(lstat(options.socketPath), /ENOENT/, 'guard trips before socket creation');
+  if (before === undefined) {
+    await assert.rejects(lstat(lockPath), /ENOENT/, 'guard trips before lock creation');
+    return;
+  }
+  const after = await lstat(lockPath);
+  assert.equal(after.dev, before.dev);
+  assert.equal(after.ino, before.ino);
+  assert.equal(after.mode, before.mode);
+  assert.equal(after.mtimeMs, before.mtimeMs);
+  assert.equal(await readFile(lockPath, 'utf8'), LOCK_MARKER, 'pre-existing lock remains byte-identical');
+}
+
+test('T-DSH3a: non-loopback webServer host fails closed without creating or mutating a lease', async (t) => {
+  for (const preexistingLock of [false, true]) {
+    const dir = await tempDir();
+    t.after(() => cleanup(dir));
+    const socketPath = join(dir, 'bridge.sock');
+    const ctx = new Context();
+    t.after(() => ctx.fiber.dispose());
+    ctx.provide('webServer', { host: '0.0.0.0', port: 18777, protocol: 'http:', getOrigin: () => 'http://0.0.0.0:18777' });
+    ctx.provide('connection', { trustedHosts: [] });
+
+    await assertStartupRejected({ ctx, socketPath, expectedCode: 'ERR_BRIDGE_LOOPBACK_GUARD', preexistingLock });
+  }
 });
 
-test('T-DSH3b: invalid bound port fails closed without creating a UDS', async (t) => {
-  const dir = await tempDir();
-  t.after(() => cleanup(dir));
-  const socketPath = join(dir, 'bridge.sock');
-  const ctx = new Context();
-  t.after(() => ctx.fiber.dispose());
-  ctx.provide('webServer', { host: '127.0.0.1', port: 0 });
-  ctx.provide('connection', { authenticatedUrl: () => 'http://127.0.0.1/', trustedHosts: [] });
+test('T-DSH3b: invalid bound port boundaries fail closed without creating or mutating a lease', async (t) => {
+  for (const port of [-1, 0, 1.5, 65536, Number.NaN]) {
+    for (const preexistingLock of [false, true]) {
+      const dir = await tempDir();
+      t.after(() => cleanup(dir));
+      const socketPath = join(dir, 'bridge.sock');
+      const ctx = new Context();
+      t.after(() => ctx.fiber.dispose());
+      ctx.provide('webServer', { host: '127.0.0.1', port, protocol: 'http:', getOrigin: () => `http://127.0.0.1:${port}` });
+      ctx.provide('connection', { trustedHosts: [] });
 
-  await assert.rejects(
-    async () => ctx.plugin(bridge, { socketPath, authorities: ['dsh.example.com'] }),
-    (error: unknown) => errorCode(error) === 'ERR_BRIDGE_LOOPBACK_GUARD',
-  );
-  await assert.rejects(access(socketPath), /ENOENT/);
+      await assertStartupRejected({ ctx, socketPath, expectedCode: 'ERR_BRIDGE_LOOPBACK_GUARD', preexistingLock });
+    }
+  }
 });
+
+for (const [name, webServer] of [
+  ['TLS listener', { host: '127.0.0.1', port: 18777, protocol: 'https:', getOrigin: () => 'https://127.0.0.1:18777' }],
+  ['missing listener protocol', { host: '127.0.0.1', port: 18777, getOrigin: () => 'http://127.0.0.1:18777' }],
+] as const) {
+  test(`T-DSH3 protocol guard: ${name} fails before socket or lock mutation`, async (t) => {
+    for (const preexistingLock of [false, true]) {
+      const dir = await tempDir();
+      t.after(() => cleanup(dir));
+      const socketPath = join(dir, 'bridge.sock');
+      const ctx = new Context();
+      t.after(() => ctx.fiber.dispose());
+      ctx.provide('webServer', webServer);
+      ctx.provide('connection', { trustedHosts: ['dsh.example.com'] });
+
+      await assertStartupRejected({ ctx, socketPath, expectedCode: 'ERR_BRIDGE_LOOPBACK_GUARD', preexistingLock });
+    }
+  });
+}
+
+for (const fixture of [
+  { name: 'missing trustedHosts', connection: {}, authorities: ['dsh.example.com'] },
+  { name: 'non-array trustedHosts', connection: { trustedHosts: 'dsh.example.com' }, authorities: ['dsh.example.com'] },
+  { name: 'non-string trustedHosts entry', connection: { trustedHosts: ['dsh.example.com', 42] }, authorities: ['dsh.example.com'] },
+  {
+    name: 'wrong trusted-host port',
+    connection: { trustedHosts: ['dsh.example.com:8443'] },
+    authorities: ['dsh.example.com:9443'],
+  },
+]) {
+  test(`T-DSH3 trust guard: ${fixture.name} fails before socket or lock mutation`, async (t) => {
+    for (const preexistingLock of [false, true]) {
+      const dir = await tempDir();
+      t.after(() => cleanup(dir));
+      const socketPath = join(dir, 'bridge.sock');
+      const ctx = new Context();
+      t.after(() => ctx.fiber.dispose());
+      ctx.provide('webServer', {
+        host: '127.0.0.1', port: 18777, protocol: 'http:', getOrigin: () => 'http://127.0.0.1:18777',
+      });
+      ctx.provide('connection', fixture.connection);
+
+      await assertStartupRejected({
+        ctx,
+        socketPath,
+        authorities: fixture.authorities,
+        expectedCode: 'ERR_BRIDGE_AUTHORITY_TRUST',
+        preexistingLock,
+      });
+    }
+  });
+}
 
 test('T-DSH3c: loopback host with a valid bound port passes and binds the UDS', async (t) => {
   const dir = await tempDir();
@@ -86,8 +170,9 @@ test('T-DSH3a-ipv6: non-loopback IPv6 host fails closed without creating a UDS',
     const socketPath = join(dir, 'bridge.sock');
     const ctx = new Context();
     t.after(() => ctx.fiber.dispose());
-    ctx.provide('webServer', { host, port: 18779 });
-    ctx.provide('connection', { authenticatedUrl: () => 'http://127.0.0.1/', trustedHosts: [] });
+    const urlHost = host.includes(':') ? `[${host}]` : host;
+    ctx.provide('webServer', { host, port: 18779, protocol: 'http:', getOrigin: () => `http://${urlHost}:18779` });
+    ctx.provide('connection', { trustedHosts: [] });
 
     await assert.rejects(
       async () => ctx.plugin(bridge, { socketPath, authorities: ['dsh.example.com'] }),

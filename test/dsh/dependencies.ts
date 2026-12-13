@@ -39,7 +39,17 @@ export const WebServerModule: typeof import('../../node_modules/.pnpm/node_modul
   await import(web.resolve('@deepseek-ai/dsh-host-webserver'));
 export const Connection: typeof import('../../node_modules/.pnpm/node_modules/@deepseek-ai/dsh-client-connection/lib/types/index.js') =
   await import(web.resolve('@deepseek-ai/dsh-client-connection'));
+export const Token: typeof import('../../node_modules/.pnpm/node_modules/@deepseek-ai/dsh-host-authentication-token/lib/types/index.js') =
+  await import(web.resolve('@deepseek-ai/dsh-host-authentication-token'));
+export const DeviceHub: typeof import('../../node_modules/.pnpm/node_modules/@deepseek-ai/dsh-device-hub/lib/types/index.js') =
+  await import(web.resolve('@deepseek-ai/dsh-device-hub'));
+export const TypertRegistry: typeof import('../../node_modules/.pnpm/node_modules/@deepseek-ai/dsh-typert-registry/lib/types/index.js') =
+  await import(web.resolve('@deepseek-ai/dsh-typert-registry'));
 const base = createRequire(installed.resolve('@deepseek-ai/dsh-base'));
+export const ApiGateway: typeof import('../../node_modules/.pnpm/node_modules/@deepseek-ai/dsh-api-gateway/lib/types/index.js') =
+  await import(base.resolve('@deepseek-ai/dsh-api-gateway'));
+export const RemoteAccess: typeof import('../../node_modules/.pnpm/node_modules/@deepseek-ai/dsh-api-remote-access/lib/types/index.js') =
+  await import(base.resolve('@deepseek-ai/dsh-api-remote-access'));
 export const Credentials: typeof import('../../node_modules/.pnpm/node_modules/@deepseek-ai/dsh-credentials-local/lib/types/index.js') =
   await import(base.resolve('@deepseek-ai/dsh-credentials-local'));
 export const CredentialSeam: typeof import('../../node_modules/.pnpm/node_modules/@deepseek-ai/dsh-credentials/lib/types/index.js') =
@@ -55,6 +65,11 @@ for (const [resolver, name, expected] of [
   [web, '@deepseek-ai/dsh-host-webserver', expectedDsh],
   [web, '@deepseek-ai/dsh-host-frontend-static', expectedDsh],
   [web, '@deepseek-ai/dsh-client-connection', expectedDsh],
+  [web, '@deepseek-ai/dsh-host-authentication-token', expectedDsh],
+  [web, '@deepseek-ai/dsh-device-hub', expectedDsh],
+  [web, '@deepseek-ai/dsh-typert-registry', expectedDsh],
+  [base, '@deepseek-ai/dsh-api-gateway', expectedDsh],
+  [base, '@deepseek-ai/dsh-api-remote-access', expectedDsh],
   [base, '@deepseek-ai/dsh-credentials-local', expectedDsh],
 ] as const) {
   const metadata: unknown = resolver(`${name}/package.json`);

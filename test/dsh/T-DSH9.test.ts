@@ -1,78 +1,89 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { authority, cookiePair, isolated, send, unauthorized } from './harness.js';
+import type { HttpResult } from './harness.js';
 
-class MethodResponse {
-  status: number | undefined;
-  headers: Readonly<Record<string, string>> = {};
-  body: string | undefined;
-  ended = false;
-  writeHead(status: number, headers: Readonly<Record<string, string>> = {}): void {
-    this.status = status;
-    this.headers = headers;
+type ExpectedResponse = {
+  readonly method: string;
+  readonly route: 'static' | 'token';
+  readonly status: 200 | 303 | 401 | 405;
+  readonly issued: boolean;
+};
+
+function assertResponse(response: HttpResult, expected: ExpectedResponse): void {
+  assert.equal(response.status, expected.status);
+  assert.equal(Object.hasOwn(response.headers, 'set-cookie'), expected.issued);
+  if (expected.issued) cookiePair(response);
+  if (expected.status === 303) {
+    assert.equal(response.headers.location, './');
+    assert.equal(response.headers['cache-control'], 'no-store');
+    assert.equal(response.headers['referrer-policy'], 'no-referrer');
+    assert.equal(response.body, '');
   }
-  end(body?: string): void { this.body = body; this.ended = true; }
+  if (expected.status === 401) {
+    assert.equal(response.headers['cache-control'], 'no-store');
+    assert.equal(response.headers['content-type'],
+      expected.route === 'token' ? 'text/plain; charset=utf-8' : undefined);
+    assert.equal(response.body, expected.method === 'HEAD'
+      ? '' : expected.route === 'token' ? unauthorized : 'unauthorized');
+  }
+  if (expected.status === 200) {
+    assert.equal(response.headers['content-type'], 'text/html; charset=utf-8');
+    if (expected.method === 'HEAD') assert.equal(response.body, '');
+    else assert.ok(response.body.includes('<base href="./">'), 'real frontend index is rendered');
+  }
+  if (expected.status === 405) {
+    assert.equal(response.headers.allow, 'GET, HEAD');
+    assert.equal(response.body, '');
+  }
 }
 
-// §2.6 entire method table, independently from frontend-static's HTTP fallback.
+// §2.6 entire method table through the real Token and static HTTP routes.
 for (const row of [
-  { name: 'valid cookie without token', method: 'GET', path: '/', cookie: true, status: 0, issued: false },
-  { name: 'valid HEAD cookie without token', method: 'HEAD', path: '/', cookie: true, status: 0, issued: false },
-  { name: 'matching single root token', method: 'GET', path: '/?token=MATCH', cookie: false, status: 303, issued: true },
-  { name: 'matching token takes precedence over cookie', method: 'GET', path: '/?token=MATCH', cookie: true, status: 303, issued: true },
-  { name: 'wrong token with valid cookie', method: 'GET', path: '/?token=wrong', cookie: true, status: 303, issued: false },
-  { name: 'multiple tokens with valid cookie', method: 'GET', path: '/?token=MATCH&token=wrong', cookie: true, status: 303, issued: false },
-  { name: 'empty token with valid cookie', method: 'GET', path: '/?token=', cookie: true, status: 303, issued: false },
-  { name: 'POST token with valid cookie', method: 'POST', path: '/?token=MATCH', cookie: true, status: 401, issued: false },
-  { name: 'POST token without cookie', method: 'POST', path: '/?token=MATCH', cookie: false, status: 401, issued: false },
-  { name: 'HEAD token with valid cookie', method: 'HEAD', path: '/?token=MATCH', cookie: true, status: 401, issued: false },
-  { name: 'nonroot token with valid cookie', method: 'GET', path: '/index.html?token=MATCH', cookie: true, status: 401, issued: false },
-  { name: 'nonroot token without cookie', method: 'GET', path: '/index.html?token=MATCH', cookie: false, status: 401, issued: false },
-  { name: 'missing cookie and token', method: 'GET', path: '/', cookie: false, status: 401, issued: false },
-  { name: 'wrong token without cookie', method: 'GET', path: '/?token=wrong', cookie: false, status: 401, issued: false },
-  { name: 'multiple tokens without cookie', method: 'GET', path: '/?token=MATCH&token=MATCH', cookie: false, status: 401, issued: false },
-  { name: 'HEAD without authentication', method: 'HEAD', path: '/', cookie: false, status: 401, issued: false },
+  { name: 'valid cookie without token', method: 'GET', path: '/', cookie: true, route: 'static', status: 200, issued: false },
+  { name: 'valid HEAD cookie without token', method: 'HEAD', path: '/', cookie: true, route: 'static', status: 200, issued: false },
+  { name: 'matching single root token', method: 'GET', path: '/?token=MATCH', cookie: false, route: 'token', status: 303, issued: true },
+  { name: 'matching token takes precedence over cookie', method: 'GET', path: '/?token=MATCH', cookie: true, route: 'token', status: 303, issued: true },
+  { name: 'wrong token with valid cookie', method: 'GET', path: '/?token=wrong', cookie: true, route: 'token', status: 303, issued: false },
+  { name: 'multiple tokens with valid cookie', method: 'GET', path: '/?token=MATCH&token=wrong', cookie: true, route: 'token', status: 303, issued: false },
+  { name: 'empty token with valid cookie', method: 'GET', path: '/?token=', cookie: true, route: 'token', status: 303, issued: false },
+  { name: 'empty token without cookie', method: 'GET', path: '/?token=', cookie: false, route: 'token', status: 401, issued: false },
+  { name: 'POST token with valid cookie', method: 'POST', path: '/?token=MATCH', cookie: true, route: 'token', status: 401, issued: false },
+  { name: 'POST token without cookie', method: 'POST', path: '/?token=MATCH', cookie: false, route: 'token', status: 401, issued: false },
+  { name: 'POST without token with valid cookie', method: 'POST', path: '/', cookie: true, route: 'static', status: 405, issued: false },
+  { name: 'POST without token or cookie', method: 'POST', path: '/', cookie: false, route: 'static', status: 401, issued: false },
+  { name: 'HEAD token with valid cookie', method: 'HEAD', path: '/?token=MATCH', cookie: true, route: 'token', status: 401, issued: false },
+  { name: 'HEAD token without cookie', method: 'HEAD', path: '/?token=MATCH', cookie: false, route: 'token', status: 401, issued: false },
+  { name: 'nonroot token with valid cookie', method: 'GET', path: '/index.html?token=MATCH', cookie: true, route: 'static', status: 200, issued: false },
+  { name: 'nonroot token without cookie', method: 'GET', path: '/index.html?token=MATCH', cookie: false, route: 'static', status: 401, issued: false },
+  { name: 'missing cookie and token', method: 'GET', path: '/', cookie: false, route: 'static', status: 401, issued: false },
+  { name: 'wrong token without cookie', method: 'GET', path: '/?token=wrong', cookie: false, route: 'token', status: 401, issued: false },
+  { name: 'multiple tokens without cookie', method: 'GET', path: '/?token=MATCH&token=MATCH', cookie: false, route: 'token', status: 401, issued: false },
+  { name: 'HEAD without authentication', method: 'HEAD', path: '/', cookie: false, route: 'static', status: 401, issued: false },
 ] as const) {
   test(`T-DSH9 method contract when ${row.name}`, async () => {
     // Given
     await using app = await isolated();
     const cookie = cookiePair(await app.exchange());
-    const response = new MethodResponse();
     // When
-    const authorized = app.ctx.connection.authorizeIndex({
-      method: row.method, url: row.path.replaceAll('MATCH', encodeURIComponent(app.token())),
+    const response = await send(app.port, {
+      method: row.method, path: row.path.replaceAll('MATCH', encodeURIComponent(app.token())),
       headers: { host: authority, ...(row.cookie ? { cookie } : {}) },
-    }, response);
+    });
     // Then
-    assert.equal(authorized, row.status === 0);
-    assert.equal(response.status, row.status === 0 ? undefined : row.status);
-    assert.equal(response.ended, row.status !== 0);
-    assert.equal(Object.hasOwn(response.headers, 'set-cookie'), row.issued);
-    if (row.status === 303) {
-      assert.equal(response.headers['location'], './');
-      assert.equal(response.headers['cache-control'], 'no-store');
-      assert.equal(response.headers['referrer-policy'], 'no-referrer');
-    }
-    if (row.status === 401) {
-      assert.equal(response.headers['cache-control'], 'no-store');
-      assert.equal(response.headers['content-type'], 'text/plain; charset=utf-8');
-      assert.equal(response.body, row.method === 'HEAD' ? undefined : unauthorized);
-    }
+    assertResponse(response, row);
   });
 }
 
 test('T-DSH9 rejects the method exchange when authority cannot be parsed', async () => {
   // Given
   await using app = await isolated();
-  const response = new MethodResponse();
   // When
-  const authorized = app.ctx.connection.authorizeIndex({
-    method: 'GET', url: `/?token=${app.token()}`, headers: { host: '[' },
-  }, response);
+  const response = await send(app.port, {
+    path: `/?token=${encodeURIComponent(app.token())}`, headers: { host: '[' },
+  });
   // Then
-  assert.equal(authorized, false);
-  assert.equal(response.status, 401);
-  assert.equal(Object.hasOwn(response.headers, 'set-cookie'), false);
+  assertResponse(response, { method: 'GET', route: 'token', status: 401, issued: false });
 });
 
 for (const [host, status] of [
@@ -85,30 +96,6 @@ for (const [host, status] of [
     // When
     const response = await send(app.port, { headers: { host, cookie } });
     // Then
-    assert.equal(response.status, status);
-  });
-}
-
-for (const row of [
-  { method: 'POST', cookie: true, token: true, status: 405 },
-  { method: 'GET', cookie: false, token: false, status: 401 },
-  { method: 'HEAD', cookie: false, token: false, status: 401 },
-  { method: 'GET', cookie: true, token: false, status: 200 },
-  { method: 'HEAD', cookie: true, token: false, status: 200 },
-  { method: 'HEAD', cookie: true, token: true, status: 401 },
-] as const) {
-  test(`T-DSH9 shipped HTTP ${row.method} cookie=${row.cookie} token=${row.token} returns ${row.status}`, async () => {
-    // Given
-    await using app = await isolated();
-    const cookie = cookiePair(await app.exchange());
-    // When
-    const response = await send(app.port, {
-      method: row.method, path: row.token ? `/?token=${app.token()}` : '/',
-      headers: row.cookie ? { cookie } : {},
-    });
-    // Then
-    assert.equal(response.status, row.status);
-    if (row.method === 'HEAD') assert.equal(response.body, '');
-    if (row.method === 'GET' && row.status === 401) assert.equal(response.body, unauthorized);
+    assertResponse(response, { method: 'GET', route: 'static', status, issued: false });
   });
 }

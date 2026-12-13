@@ -3,6 +3,19 @@ import { test } from 'node:test';
 import { cookiePair, isolated, send } from './harness.js';
 
 // §2.5/2.6: browser-auth.ts 121-123, 238-263; no bridge in this path.
+test('T-DSH1 refuses the real static root without authentication', async () => {
+  // Given
+  await using app = await isolated();
+  // When
+  const response = await send(app.port);
+  // Then
+  assert.equal(response.status, 401);
+  assert.equal(response.headers['cache-control'], 'no-store');
+  assert.equal(response.headers['content-type'], undefined);
+  assert.equal(response.body, 'unauthorized');
+  assert.equal(response.headers['set-cookie'], undefined);
+});
+
 test('T-DSH1 issues the native cookie when one root process token matches', async () => {
   // Given
   await using app = await isolated();
@@ -27,6 +40,47 @@ test('T-DSH1 issues the native cookie when one root process token matches', asyn
   const expires = attributes.find(value => value.startsWith('Expires='))?.slice(8);
   assert.ok(expires && Number.isFinite(Date.parse(expires)));
   assert.ok(!attributes.some(value => /^secure(?:=|$)/i.test(value)));
+});
+
+test('T-DSH1 serves the real static root with the issued cookie', async () => {
+  // Given
+  await using app = await isolated();
+  const cookie = cookiePair(await app.exchange());
+  // When
+  const response = await send(app.port, { headers: { cookie } });
+  // Then
+  assert.equal(response.status, 200);
+  assert.equal(response.headers['content-type'], 'text/html; charset=utf-8');
+  assert.ok(response.body.includes('<base href="./">'), 'real frontend index is rendered');
+  assert.equal(response.headers['set-cookie'], undefined);
+});
+
+test('T-DSH1 rejects a wrong root process token without issuing a cookie', async () => {
+  // Given
+  await using app = await isolated();
+  // When
+  const response = await send(app.port, { path: '/?token=wrong' });
+  // Then
+  assert.equal(response.status, 401);
+  assert.equal(response.headers['cache-control'], 'no-store');
+  assert.equal(response.headers['content-type'], 'text/plain; charset=utf-8');
+  assert.equal(response.body, 'dsh web authentication required; reopen the URL printed by dsh web.\n');
+  assert.equal(response.headers['set-cookie'], undefined);
+});
+
+test('T-DSH1 Token-removed negative control refuses the otherwise valid exchange', async () => {
+  // Given
+  await using app = await isolated();
+  const token = app.token();
+  await app.tokenFiber.dispose();
+  // When
+  const response = await send(app.port, { path: `/?token=${encodeURIComponent(token)}` });
+  // Then
+  assert.equal(response.status, 401);
+  assert.equal(response.headers['cache-control'], 'no-store');
+  assert.equal(response.headers['content-type'], undefined);
+  assert.equal(response.body, 'unauthorized');
+  assert.equal(response.headers['set-cookie'], undefined);
 });
 
 // §2.6: cookieValue consumes the first current-name pair, lines 110-118.

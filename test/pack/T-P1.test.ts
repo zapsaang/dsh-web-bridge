@@ -79,8 +79,10 @@ function errorCode(error: unknown): string | undefined {
 
 async function assemble(trustedHosts: unknown, socketPath: string, authorities = ['dsh.example.com']): Promise<Context> {
   const ctx = new Context();
-  ctx.provide('webServer', { host: '127.0.0.1', port: 18777 });
-  ctx.provide('connection', { authenticatedUrl: () => 'http://127.0.0.1/', trustedHosts });
+  ctx.provide('webServer', {
+    host: '127.0.0.1', port: 18777, protocol: 'http:', getOrigin: () => 'http://127.0.0.1:18777',
+  });
+  ctx.provide('connection', { trustedHosts });
   const fiber = await ctx.plugin(bridge, { socketPath, authorities });
   await fiber.await();
   return ctx;

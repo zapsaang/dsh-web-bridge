@@ -1,4 +1,5 @@
 import { request as openExchange } from 'node:http';
+import { performance } from 'node:perf_hooks';
 import { validateExchangeSetCookie } from './cookie.js';
 import { rawHeaderValues } from './headers.js';
 
@@ -21,7 +22,7 @@ export function isValidUriReference(value: string): boolean {
 export interface ExchangeEndpoint {
   readonly host?: string | undefined;
   readonly port: number;
-  readonly authenticatedUrl: (baseUrl: string) => string;
+  readonly entryUrl: (baseUrl: string) => string;
 }
 
 export type ExchangeFailureCode = 'factory' | 'status' | 'cookie' | 'transport' | 'timeout';
@@ -47,19 +48,29 @@ export interface ExchangeInput {
  */
 export function exchange(input: ExchangeInput): Promise<ExchangeResult> {
   if (input.signal.aborted) return Promise.resolve({ kind: 'cancelled' });
-  const deadline = AbortSignal.timeout(input.timeout ?? EXCHANGE_TIMEOUT);
+  const timeout = input.timeout ?? EXCHANGE_TIMEOUT;
+  const startedAt = performance.now();
+  const budgetExpired = (): boolean => performance.now() - startedAt >= timeout;
+  const deadline = AbortSignal.timeout(timeout);
   const combined = AbortSignal.any([input.signal, deadline]);
   const host = input.endpoint.host ?? '127.0.0.1';
   const urlHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
   const connectHost = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
   let path: string;
   try {
-    const url = new URL(input.endpoint.authenticatedUrl(`http://${urlHost}:${input.endpoint.port}/`));
+    const listenerBase = new URL(`http://${urlHost}:${input.endpoint.port}/`);
+    const url = new URL(input.endpoint.entryUrl(listenerBase.href));
     const token = url.searchParams.get('token');
-    if (token === null) return Promise.resolve({ kind: 'failure', code: 'factory' });
+    if (url.origin !== listenerBase.origin || url.pathname !== '/' || url.username !== '' || url.password !== ''
+      || url.href.includes('#') || url.searchParams.size !== 1 || token === null || token.length === 0) {
+      return Promise.resolve({ kind: 'failure', code: 'factory' });
+    }
     path = `/?token=${encodeURIComponent(token)}`;
   } catch {
     return Promise.resolve({ kind: 'failure', code: 'factory' });
+  }
+  if (budgetExpired()) {
+    return Promise.resolve({ kind: 'failure', code: 'timeout' });
   }
   return new Promise<ExchangeResult>((resolve) => {
     let settled = false;
@@ -94,6 +105,8 @@ export function exchange(input: ExchangeInput): Promise<ExchangeResult> {
         settle({ kind: 'failure', code: 'status' });
       } else if (setCookie === undefined) {
         settle({ kind: 'failure', code: 'cookie' });
+      } else if (budgetExpired()) {
+        settle({ kind: 'failure', code: 'timeout' });
       } else {
         settle({ kind: 'success', setCookie });
       }
