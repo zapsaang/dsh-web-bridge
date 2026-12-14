@@ -7,6 +7,8 @@ node_modules/
 .test-dist-red/
 .test-dist-soak/
 .test-dist-browser/
+.test-dist-deadline/
+.test-dist-origin/
 soak-*.jsonl
 soak-*.out
 /*.tgz
