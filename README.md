@@ -2,7 +2,7 @@
 
 > **Unix domain socket reverse proxy and automatic native session bootstrap for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) Web, packaged as a Cordis plugin.**
 
-> **Status: Release Candidate (0.1.0-rc.7) — UNVERIFIED candidate.** This candidate uses the exact peer pins below. It is not a compatibility or production-support claim until the full candidate release gate set passes; see [Compatibility](#compatibility).
+> **Status: Release Candidate (0.1.0-rc.8) — UNVERIFIED candidate.** This candidate uses the exact peer pins below. It is not a compatibility or production-support claim until the full candidate release gate set passes; see [Compatibility](#compatibility).
 
 The bridge runs inside the DSH process, listens only on a Unix domain socket, and forwards to the DSH web server over loopback. Any access layer that can speak HTTP/1.1 over a Unix socket can front it: Nginx, Caddy, Cloudflare Tunnel, HAProxy, a local proxy, or a trusted local client. TLS, remote authentication, and access control stay in that layer. The bridge's own job is narrower: expose the socket safely, enforce an explicit Host allowlist, and complete DSH's native token exchange locally when a browser's page navigation hits `401` — so launch tokens never leave the machine and never appear in a remote URL, log, or address bar.
 
@@ -91,7 +91,7 @@ Pinned peers (exact versions, no ranges):
 
 | Peer | Version |
 |---|---|
-| `@deepseek-ai/dsh` | `0.3.0-rc.1` |
+| `@deepseek-ai/dsh` | `0.3.0-rc.2` |
 | `@deepseek-ai/cordis` | `4.2.0` |
 | `@deepseek-ai/schemastery` | `3.20.0` |
 
@@ -100,7 +100,7 @@ Runtime: Node `>=24.22.3 <25` plus the util-linux `flock` system tool.
 After candidate verification and publication, install into the web profile (the CLI forwards the remaining arguments to pnpm inside the profile directory):
 
 ```sh
-dsh plugin --profile web add @zapsaang/dsh-web-bridge@0.1.0-rc.7
+dsh plugin --profile web add @zapsaang/dsh-web-bridge@0.1.0-rc.8
 ```
 
 Prefer an explicit version or `@rc`, and check `npm view @zapsaang/dsh-web-bridge dist-tags --json` instead of assuming which tag points at the newest release.
@@ -294,7 +294,7 @@ d /run/dsh-web 0700 dsh dsh -
 - **Mode switch.** Changing strict to group or back is never an online operation. Stop all cooperating instances (every bridge instance and every connector), change the config overlay and the tmpfiles owner/group/mode together, refresh the connecting services' credentials (primary group and supplementary groups), then do a full start. Cordis pending restart, update, and reload do not perform this switch.
 - **Shutdown quarantine.** A shutdown that hits its deadline or a close error enters quarantine: the lease is held, no retry or reset is attempted, and replacement is blocked until the entire process stops (the OS then reaps the fds). Plan a full process stop, not a plugin swap, after any quarantined shutdown error.
 - **Socket readiness.** Ready means the lease checks completed: verified directory, lock acquired, bind, chmod, re-check. Listening or a live pid is not readiness, and connections made before ready are not served (they are destroyed).
-- **Token readiness and ingress gate.** Socket readiness does not prove Token's synchronous provider is registered. In an earlier intermediate `0.1.0-rc.7` boot under stock Node 24.22.3, an early eligible `401` found no `webserver/entry-url` provider; a later navigation after provider registration completed bootstrap, retry `303`, and clean `200`. The final candidate tarball installed into a fresh `DSH_HOME` then completed the same bootstrap on its first navigation, retry `303`, clean `200`, and a lease-releasing exit. The bridge still does not retry an early request, so before opening ingress require a fresh private/incognito navigation smoke test that reaches clean `200` after bootstrap and retry `303`; this scoped boot evidence is not deployment acceptance.
+- **Token readiness and ingress gate.** Socket readiness does not prove Token's synchronous provider is registered. Historical `0.1.0-rc.7` / DSH `0.3.0-rc.1` evidence: in an intermediate boot under stock Node 24.22.3, an early eligible `401` found no `webserver/entry-url` provider, while a later navigation after provider registration completed bootstrap, retry `303`, and clean `200`; the final `0.1.0-rc.7` candidate tarball installed into a fresh `DSH_HOME` then completed the same bootstrap on its first navigation, retry `303`, clean `200`, and a lease-releasing exit. No `0.1.0-rc.8` boot run is recorded here. The bridge still does not retry an early request, so before opening ingress require a fresh private/incognito navigation smoke test that reaches clean `200` after bootstrap and retry `303`; this scoped boot evidence is not deployment acceptance.
 - **Revocation limits.** Removing a member from the group, or any DAC change, does not close existing open connections and does not revoke already issued DSH cookies. Treat connection draining and cookie revocation as separate operational steps.
 - **ACL stance (deployment gate).** Every layer of the path, the socket, and the lock must carry only the base `user::` / `group::` / `other::` ACL entries, which are equivalent to the mode. Named entries, mask-only entries, and default ACLs at any layer are unsupported. mode/gid alone cannot exclude mask or named entries, so inspect every layer plus the socket plus the lock, read-only, with `getfacl -p <path>` (`-p` retains the leading slash on absolute paths, not relative paths; `setfacl -m` modifies ACLs and is not an inspection command) together with `stat`. The plugin does not detect ACLs; this is operator-side only, checked before enabling group mode.
 - **Historical evidence status (0.1.0-rc.6 / DSH 0.2.2-rc.5).** Same-UID checks passed (configuration/group **24/24**, readiness **27/27**, and native pinned-DSH bootstrap **401 without a cookie / 200 with the issued cookie** for strict and both group directory modes), and the formal Linux group gate passes on CI (`groupPositive=4`, `strictNegative=2`). Cross-UID acceptance and deployment ACL/credential verification (A10) passed on the actual deployment on 2026-12-13 (path ACLs, connector GID `989`, cross-UID `401`/`403`/`EACCES`, real nginx ingress, real Chromium bootstrap, outer-edge denial); accepting an authenticated outer identity, revoking a real outer identity, and a physical device remain **NOT RUN**. Full evidence and the gate tooling are in [`MAINTAINING.md`](https://github.com/zapsaang/dsh-web-bridge/blob/main/MAINTAINING.md#verification-evidence).
@@ -490,6 +490,12 @@ If DSH removes or changes these outside the stated acceptance boundary, the brid
 
 ### Migration notes
 
+### 0.1.0-rc.8 Specifications and Migration
+
+Version `0.1.0-rc.8` advances the candidate baseline to `@deepseek-ai/dsh` `0.3.0-rc.2`, keeping exact peers Cordis `4.2.0` and Schemastery `3.20.0`. It remains an **UNVERIFIED candidate** until the maintainer's release gates pass, not a published compatibility claim. `0.1.0-rc.7` remains the candidate for DSH `0.3.0-rc.1`.
+
+**DSH 0.3.0-rc.2 migration.** Bridge runtime source and configuration are unchanged from `0.1.0-rc.7`: it still injects `[connection, webServer]`, collects a fresh synchronous `webserver/entry-url` after each eligible `401`, and accepts only `socketPath`, `socketAccess`, and `authorities`. Existing `0.1.0-rc.7` bridge and DSH-side overlays apply unchanged (whole-row replacement still applies to DSH-side rows); move the DSH profile to `0.3.0-rc.2` together with the plugin.
+
 ### 0.1.0-rc.7 Specifications and Migration
 
 Version `0.1.0-rc.7` follows the repository's next-RC synchronization convention and advances the candidate peer trio to `@deepseek-ai/dsh` `0.3.0-rc.1`, Cordis `4.2.0`, and Schemastery `3.20.0`. This is an **UNVERIFIED candidate**, not a published compatibility claim.
@@ -549,7 +555,7 @@ After any DSH upgrade, before claiming compatibility:
 
 ### Deployment verification gates
 
-For the current candidate, every deployment acceptance gate is **NOT RUN**. T-P2 covers an isolated profile only. Other PASS/PARTIAL rows below are historical `0.1.0-rc.6` / DSH `0.2.2-rc.5` evidence. Automated tests do not establish production readiness.
+For the current candidate (`0.1.0-rc.8`), every deployment acceptance gate is **NOT RUN**. T-P2 covers an isolated profile only. Other PASS/PARTIAL rows below are historical evidence from earlier baselines (`0.1.0-rc.6` / DSH `0.2.2-rc.5`, plus the intermediate `0.1.0-rc.7` boot noted in T-P2), not `0.1.0-rc.8` verification. Automated tests do not establish production readiness.
 
 | Gate | Status | Evidence / missing prerequisite |
 |---|---|---|
