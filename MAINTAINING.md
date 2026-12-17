@@ -42,7 +42,7 @@ Run the formal entry on a privileged Linux runner before packing, not as a skipp
 
 ### Current candidate checks
 
-The working candidate is `0.1.0-rc.9` with the exact peer trio in `package.json` and README (DSH `0.3.0-rc.3`, Cordis `4.2.1`, Schemastery `3.20.1`); `0.1.0-rc.7` remains for DSH `0.3.0-rc.1`. Bridge runtime source and configuration are unchanged from `0.1.0-rc.7`. The maintainer runs the `0.1.0-rc.9` gates; no PASS is claimed here. The 2026-12-13 passes — the complete local gate set and isolated same-tarball install/boot/rollback acceptance for `0.1.0-rc.7`, plus the actual deployment's A10 checks on published `0.1.0-rc.6` (path ACLs, connector credentials, cross-UID access, real nginx ingress, real Chromium bootstrap, outer-edge denial) — are historical evidence (see Verification evidence) and do not verify `0.1.0-rc.9`. Authenticated outer-path acceptance, outer revocation of a real identity, and a physical device remain **NOT RUN**, so this is not a release or support verdict.
+The working candidate is `0.1.0-rc.10` with the exact peer trio in `package.json` and README (DSH `0.3.0-rc.3`, Cordis `4.2.1`, Schemastery `3.20.1`); `0.1.0-rc.7` remains for DSH `0.3.0-rc.1`. Bridge runtime source and configuration are unchanged from `0.1.0-rc.7`. The maintainer runs the `0.1.0-rc.10` gates; no PASS is claimed here. The 2026-12-13 passes — the complete local gate set and isolated same-tarball install/boot/rollback acceptance for `0.1.0-rc.7`, plus the actual deployment's A10 checks on published `0.1.0-rc.6` (path ACLs, connector credentials, cross-UID access, real nginx ingress, real Chromium bootstrap, outer-edge denial) — are historical evidence (see Verification evidence) and do not verify `0.1.0-rc.10`. Authenticated outer-path acceptance, outer revocation of a real identity, and a physical device remain **NOT RUN**, so this is not a release or support verdict.
 
 The focused runtime/manifest/deployment-documentation checks are:
 
@@ -78,8 +78,8 @@ The sync command compares `latest`/`next` by default; add `--version <version>` 
 
 ```sh
 npm pack                                              # real tarball
-tar -tzf ./zapsaang-dsh-web-bridge-0.1.0-rc.9.tgz    # inspect contents
-npm publish ./zapsaang-dsh-web-bridge-0.1.0-rc.9.tgz --dry-run --tag rc --access public --registry https://registry.npmjs.org/
+tar -tzf ./zapsaang-dsh-web-bridge-0.1.0-rc.10.tgz    # inspect contents
+npm publish ./zapsaang-dsh-web-bridge-0.1.0-rc.10.tgz --dry-run --tag rc --access public --registry https://registry.npmjs.org/
 ```
 
 Do not pass `--provenance` locally; provenance comes from CI OIDC only, and a dry run is not proof of authentication or provenance. Per the npm docs, a relative tarball/folder package-spec must begin with an explicit `./` prefix; absolute paths are also accepted.
@@ -88,7 +88,7 @@ A scoped package packs under a **flattened** filename — npm drops the leading 
 
 ## Verification evidence
 
-**Candidate status:** `0.1.0-rc.9` targets DSH `0.3.0-rc.3` (Cordis `4.2.1`, Schemastery `3.20.1`) with unchanged bridge runtime source and config; `0.1.0-rc.7` remains the DSH `0.3.0-rc.1` candidate. No `0.1.0-rc.9` gate or deployment PASS is recorded in this file — the maintainer runs the gates. All entries below are historical: `0.1.0-rc.7` passed the full local gate set and an isolated same-tarball install/boot/rollback acceptance on 2026-12-13 (first entry), and the actual deployment's A10 checks on published `0.1.0-rc.6` passed the same day (second entry). Authenticated outer-path acceptance, outer revocation of a real identity, and a physical device remain **NOT RUN**; none of these entries is promoted into `0.1.0-rc.9` candidate evidence.
+**Candidate status:** `0.1.0-rc.10` targets DSH `0.3.0-rc.3` (Cordis `4.2.1`, Schemastery `3.20.1`) with unchanged bridge runtime source and config; `0.1.0-rc.7` remains the DSH `0.3.0-rc.1` candidate. No `0.1.0-rc.10` gate or deployment PASS is recorded in this file — the maintainer runs the gates. All entries below are historical: `0.1.0-rc.7` passed the full local gate set and an isolated same-tarball install/boot/rollback acceptance on 2026-12-13 (first entry), and the actual deployment's A10 checks on published `0.1.0-rc.6` passed the same day (second entry). Authenticated outer-path acceptance, outer revocation of a real identity, and a physical device remain **NOT RUN**; none of these entries is promoted into `0.1.0-rc.10` candidate evidence.
 
 ### 2026-12-13 local gate and isolated package acceptance (historical `0.1.0-rc.7`)
 
@@ -151,7 +151,7 @@ Fresh compiled configuration/group checks passed **24/24**, and readiness checks
 
 ## Releasing
 
-Maintainer instructions, not a record of completed actions. The package already exists on the registry — the maintainer bootstrapped it interactively (`0.0.0-stage` placeholder, then `0.1.0-alpha.1`), so releases now go through the tag-triggered workflow below. Published versions are immutable; every fix needs a new version. The working candidate is `0.1.0-rc.9` for DSH `0.3.0-rc.3` (Cordis `4.2.1`, Schemastery `3.20.1`), keeping the synchronous `webserver/entry-url` bootstrap and bridge config unchanged from `0.1.0-rc.7` (which remains for DSH `0.3.0-rc.1`). The maintainer runs the `0.1.0-rc.9` gates; the 2026-12-13 local-gate, isolated-package, and deployment A10 passes are historical `0.1.0-rc.7` / `0.1.0-rc.6` evidence, not a release verdict or support claim for `0.1.0-rc.9`. Earlier releases retain their historical migration notes in README. README changes only reach the npm page if they land before packing/publishing that version.
+Maintainer instructions, not a record of completed actions. The package already exists on the registry — the maintainer bootstrapped it interactively (`0.0.0-stage` placeholder, then `0.1.0-alpha.1`), so releases now go through the tag-triggered workflow below. Published versions are immutable; every fix needs a new version. The working candidate is `0.1.0-rc.10` for DSH `0.3.0-rc.3` (Cordis `4.2.1`, Schemastery `3.20.1`), keeping the synchronous `webserver/entry-url` bootstrap and bridge config unchanged from `0.1.0-rc.7` (which remains for DSH `0.3.0-rc.1`). The maintainer runs the `0.1.0-rc.10` gates; the 2026-12-13 local-gate, isolated-package, and deployment A10 passes are historical `0.1.0-rc.7` / `0.1.0-rc.6` evidence, not a release verdict or support claim for `0.1.0-rc.10`. Earlier releases retain their historical migration notes in README. README changes only reach the npm page if they land before packing/publishing that version.
 
 The published name is **scoped** (`@zapsaang/dsh-web-bridge`). npm rejects the unscoped `dsh-web-bridge` with a 403 because it is too similar to the existing `dsh-webbridge` package, and that similarity check cannot be appealed — so do not "simplify" the name back to unscoped. The scope is also part of the Cordis load contract: the profile loader resolves the patch row's `name` as a bare module specifier, so `package.json`, `cordis.patch.yml`, and the plugin's exported `name` must always move together. The unscoped name has never been published; the bootstrap created the scoped `@zapsaang/dsh-web-bridge`.
 
@@ -170,13 +170,13 @@ Once the package exists, configure the Trusted Publisher on the `@zapsaang/dsh-w
 
 ### Release workflow (`.github/workflows/publish.yml`)
 
-- Two triggers: pushing a tag named `v<version>` (for example `v0.1.0-rc.9`) publishes automatically, and manual `workflow_dispatch` stays available. Dispatch inputs: `expected_version` (required, must match `package.json`, format `X.Y.Z-(alpha|rc).N`) and `publish` (boolean, default `false`). A tag trigger always publishes; a dispatch publishes only with `publish: true` on `refs/heads/main`.
+- Two triggers: pushing a tag named `v<version>` (for example `v0.1.0-rc.10`) publishes automatically, and manual `workflow_dispatch` stays available. Dispatch inputs: `expected_version` (required, must match `package.json`, format `X.Y.Z-(alpha|rc).N`) and `publish` (boolean, default `false`). A tag trigger always publishes; a dispatch publishes only with `publish: true` on `refs/heads/main`.
 - The tag name is the single source of truth for the version. The version-resolution step strips an optional `v` prefix, exports it as `EXPECTED_VERSION`, and `scripts/check-release.mjs` then requires the ref to be either `refs/heads/main` or a tag naming exactly that version, plus a manifest carrying the same version. Tag-only glob filters (`v*`) are deliberate: Actions branch/tag filters are globs, not regexes, so the strict `X.Y.Z-(alpha|rc).N` check lives in the guard.
 
 ```sh
 git switch main && git pull --ff-only
-git tag -a v0.1.0-rc.9 -m "0.1.0-rc.9"
-git push origin v0.1.0-rc.9
+git tag -a v0.1.0-rc.10 -m "0.1.0-rc.10"
+git push origin v0.1.0-rc.10
 ```
 
 - The tag must point at a commit that is already on `main`: `verify` re-checks ancestry with `git merge-base --is-ancestor` against `origin/main`, which is why its checkout uses `fetch-depth: 0`. It must also contain the workflow file you intend to run — a tag on an older commit runs that commit's workflow revision.
@@ -192,15 +192,15 @@ npm dist-tag add @zapsaang/dsh-web-bridge@<version> latest
 
 - There is no GitHub Environment, so a tag push publishes **unattended** — no approval step, matching the tag-triggered OIDC setup in the other `zapsaang` npm packages. The gates on this path are the deliberate tag push itself, job `verify`, and the release guard's requirement that the tag name equals the reviewed `package.json` version. Restoring a required-reviewer gate means re-adding `environment: npm` here, setting the same environment in the npm Trusted Publisher config, and allowing the `v*` tag pattern under that environment's "Deployment branches and tags" — a `main`-only rule there blocks a tag-triggered job before OIDC runs.
 - Automatic provenance applies only when **both** the GitHub repository and the npm package are public.
-- After an authorized publish, verify separately, e.g. for `0.1.0-rc.9`:
+- After an authorized publish, verify separately, e.g. for `0.1.0-rc.10`:
 
 ```sh
-npm view @zapsaang/dsh-web-bridge@0.1.0-rc.9 version dist.attestations --json
+npm view @zapsaang/dsh-web-bridge@0.1.0-rc.10 version dist.attestations --json
 npm view @zapsaang/dsh-web-bridge dist-tags --json
 ```
 
-  and inspect the version page (https://www.npmjs.com/package/@zapsaang/dsh-web-bridge/v/0.1.0-rc.9) for the provenance indicator. The `promote-latest` job records the current `latest`, the released version, and the move/skip reason in the run summary; `npm view @zapsaang/dsh-web-bridge dist-tags --json` is the registry-side check.
+  and inspect the version page (https://www.npmjs.com/package/@zapsaang/dsh-web-bridge/v/0.1.0-rc.10) for the provenance indicator. The `promote-latest` job records the current `latest`, the released version, and the move/skip reason in the run summary; `npm view @zapsaang/dsh-web-bridge dist-tags --json` is the registry-side check.
 
 ### Installing from npm
 
-Check what actually exists: `npm view @zapsaang/dsh-web-bridge dist-tags --json`. Prefer explicit versions (`@zapsaang/dsh-web-bridge@0.1.0-rc.9`) or `@rc`; on a first publication the tag layout can vary, so inspect the registry rather than assuming `latest` exists or that `alpha` can never point at the newest version. `latest` is moved forward automatically by CI within the same channel or one-way along `alpha -> rc -> stable`, and never downgrades channels automatically; moving backwards across channels requires a manual maintainer action.
+Check what actually exists: `npm view @zapsaang/dsh-web-bridge dist-tags --json`. Prefer explicit versions (`@zapsaang/dsh-web-bridge@0.1.0-rc.10`) or `@rc`; on a first publication the tag layout can vary, so inspect the registry rather than assuming `latest` exists or that `alpha` can never point at the newest version. `latest` is moved forward automatically by CI within the same channel or one-way along `alpha -> rc -> stable`, and never downgrades channels automatically; moving backwards across channels requires a manual maintainer action.

@@ -2,7 +2,7 @@
 
 > **Unix domain socket reverse proxy and automatic native session bootstrap for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) Web, packaged as a Cordis plugin.**
 
-> **Status: Release Candidate (0.1.0-rc.9) — UNVERIFIED candidate.** This candidate uses the exact peer pins below. It is not a compatibility or production-support claim until the full candidate release gate set passes; see [Compatibility](#compatibility).
+> **Status: Release Candidate (0.1.0-rc.10) — UNVERIFIED candidate.** This candidate uses the exact peer pins below. It is not a compatibility or production-support claim until the full candidate release gate set passes; see [Compatibility](#compatibility).
 
 The bridge runs inside the DSH process, listens only on a Unix domain socket, and forwards to the DSH web server over loopback. Any access layer that can speak HTTP/1.1 over a Unix socket can front it: Nginx, Caddy, Cloudflare Tunnel, HAProxy, a local proxy, or a trusted local client. TLS, remote authentication, and access control stay in that layer. The bridge's own job is narrower: expose the socket safely, enforce an explicit Host allowlist, and complete DSH's native token exchange locally when a browser's page navigation hits `401` — so launch tokens never leave the machine and never appear in a remote URL, log, or address bar.
 
@@ -91,7 +91,7 @@ Pinned peers (exact versions, no ranges):
 
 | Peer | Version |
 |---|---|
-| `@deepseek-ai/dsh` | `0.3.0-rc.3` |
+| `@deepseek-ai/dsh` | `0.3.0-rc.4` |
 | `@deepseek-ai/cordis` | `4.2.1` |
 | `@deepseek-ai/schemastery` | `3.20.1` |
 
@@ -100,7 +100,7 @@ Runtime: Node `>=24.22.3 <25` plus the util-linux `flock` system tool.
 After candidate verification and publication, install into the web profile (the CLI forwards the remaining arguments to pnpm inside the profile directory):
 
 ```sh
-dsh plugin --profile web add @zapsaang/dsh-web-bridge@0.1.0-rc.9
+dsh plugin --profile web add @zapsaang/dsh-web-bridge@0.1.0-rc.10
 ```
 
 Prefer an explicit version or `@rc`, and check `npm view @zapsaang/dsh-web-bridge dist-tags --json` instead of assuming which tag points at the newest release.
@@ -489,6 +489,10 @@ The native DSH contract and the bridge's accepted response boundary are distinct
 If DSH removes or changes these outside the stated acceptance boundary, the bridge must stop auto-bootstrap and return the original `401` — never synthesize cookies, read the signing secret, inject a fixed token, or bypass DSH auth.
 
 ### Migration notes
+
+### 0.1.0-rc.10 Specifications and Migration
+
+Version `0.1.0-rc.10` advances the pinned compatibility baseline to `@deepseek-ai/dsh` `0.3.0-rc.4` (with Cordis `4.2.1` and Schemastery `3.20.1`) via automated upstream synchronization.
 
 ### 0.1.0-rc.9 Specifications and Migration
 
