@@ -1,6 +1,6 @@
 {
   "name": "@zapsaang/dsh-web-bridge",
-  "version": "0.1.0-rc.8",
+  "version": "0.1.0-rc.9",
   "description": "Unix domain socket reverse proxy and automatic native session bootstrap for DeepSeek Harness Web, packaged as a Cordis plugin.",
   "license": "MIT",
   "repository": {
@@ -47,9 +47,9 @@
     "node": ">=24.22.3 <25"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "4.2.0",
-    "@deepseek-ai/dsh": "0.3.0-rc.2",
-    "@deepseek-ai/schemastery": "3.20.0"
+    "@deepseek-ai/cordis": "4.2.1",
+    "@deepseek-ai/dsh": "0.3.0-rc.3",
+    "@deepseek-ai/schemastery": "3.20.1"
   },
   "scripts": {
     "build": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('lib', { recursive: true, force: true });\" && tsc -p tsconfig.json",
@@ -62,9 +62,9 @@
   },
   "packageManager": "pnpm@12.9.1",
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.2.0",
-    "@deepseek-ai/dsh": "0.3.0-rc.2",
-    "@deepseek-ai/schemastery": "3.20.0",
+    "@deepseek-ai/cordis": "4.2.1",
+    "@deepseek-ai/dsh": "0.3.0-rc.3",
+    "@deepseek-ai/schemastery": "3.20.1",
     "@types/node": "24.19.1",
     "playwright": "1.63.0",
     "typescript": "7.0.2"
