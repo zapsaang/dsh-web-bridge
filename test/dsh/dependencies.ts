@@ -8,8 +8,7 @@ const PEER_KEYS = ['@deepseek-ai/dsh', '@deepseek-ai/cordis', '@deepseek-ai/sche
 interface RootManifest {
   readonly name: string;
   readonly version: string;
-  readonly peerDependencies: Record<string, string>;
-  readonly devDependencies: Record<string, string>;
+  readonly devDependencies: Record<typeof PEER_KEYS[number], string>;
 }
 
 const manifest = JSON.parse(
@@ -17,15 +16,13 @@ const manifest = JSON.parse(
 ) as RootManifest;
 
 for (const key of PEER_KEYS) {
-  const peer = manifest.peerDependencies[key];
   const dev = manifest.devDependencies[key];
-  assert.ok(typeof peer === 'string' && EXACT_VERSION.test(peer), `peerDependencies[${key}] must be an exact version`);
-  assert.equal(dev, peer, `devDependencies[${key}] must match peerDependencies[${key}]`);
+  assert.ok(typeof dev === 'string' && EXACT_VERSION.test(dev), `devDependencies[${key}] must be an exact version`);
 }
 
-const expectedDsh = manifest.peerDependencies['@deepseek-ai/dsh']!;
-const expectedCordis = manifest.peerDependencies['@deepseek-ai/cordis']!;
-const expectedSchemastery = manifest.peerDependencies['@deepseek-ai/schemastery']!;
+const expectedDsh = manifest.devDependencies['@deepseek-ai/dsh'];
+const expectedCordis = manifest.devDependencies['@deepseek-ai/cordis'];
+const expectedSchemastery = manifest.devDependencies['@deepseek-ai/schemastery'];
 
 // Resolve shipped transitive packages from the pinned installation, not a
 // checkout or a new dependency. Type-only paths follow pnpm's existing layout.

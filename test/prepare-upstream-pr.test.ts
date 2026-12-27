@@ -37,7 +37,7 @@ test('prepare-upstream-pr with newer target-dsh projects next RC version', () =>
   const match = /^(.+-rc\.)(\d+)$/.exec(currentVersion);
   assert.ok(match !== null, `expected current version to be an rc version, got ${currentVersion}`);
   const expectedNextVersion = `${match[1]}${Number(match[2]) + 1}`;
-  const currentDsh = manifest.peerDependencies['@deepseek-ai/dsh'];
+  const currentDsh = manifest.devDependencies['@deepseek-ai/dsh'];
   const dshMatch = /^(\d+\.\d+\.)(\d+)(-rc\.\d+)?$/.exec(currentDsh);
   assert.ok(dshMatch !== null, `expected a concrete DSH version, got ${currentDsh}`);
   const targetDsh = `${dshMatch[1]}${Number(dshMatch[2]) + 1}${dshMatch[3] ?? ''}`;
@@ -48,6 +48,7 @@ test('prepare-upstream-pr with newer target-dsh projects next RC version', () =>
   assert.equal(result.status, 0, result.stderr);
   const data = JSON.parse(result.stdout);
   assert.equal(data.hasUpdate, true);
+  assert.equal(data.currentDsh, currentDsh);
   assert.equal(data.targetDsh, targetDsh);
   assert.equal(data.currentPluginVersion, currentVersion);
   assert.equal(data.nextPluginVersion, expectedNextVersion);

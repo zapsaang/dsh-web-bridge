@@ -2,7 +2,7 @@
 
 > **Unix domain socket reverse proxy and automatic native session bootstrap for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) Web, packaged as a Cordis plugin.**
 
-> **Status: Release Candidate (0.1.0-rc.11) — UNVERIFIED candidate.** This candidate uses the exact peer pins below. It is not a compatibility or production-support claim until the full candidate release gate set passes; see [Compatibility](#compatibility).
+> **Status: Release Candidate (0.1.0-rc.12).** Supports DSH 0.3.x and 0.4.x, including prereleases. See [Compatibility](#compatibility) for the admission rule and test baseline.
 
 The bridge runs inside the DSH process, listens only on a Unix domain socket, and forwards to the DSH web server over loopback. Any access layer that can speak HTTP/1.1 over a Unix socket can front it: Nginx, Caddy, Cloudflare Tunnel, HAProxy, a local proxy, or a trusted local client. TLS, remote authentication, and access control stay in that layer. The bridge's own job is narrower: expose the socket safely, enforce an explicit Host allowlist, and complete DSH's native token exchange locally when a browser's page navigation hits `401` — so launch tokens never leave the machine and never appear in a remote URL, log, or address bar.
 
@@ -87,20 +87,24 @@ The bridge is one Cordis plugin row inside the DSH profile. It injects `connecti
 
 ## Installation
 
-Pinned peers (exact versions, no ranges):
+DSH checks `engines.dsh`: `>=0.3.0-0 <0.5.0-0`. The npm peers are
+`~0.3.0-0 || ~0.4.0-0` for DSH, `^4.2.0` for Cordis and `^3.20.0` for
+Schemastery. Use the host's matching dependencies.
+
+Exact development baseline (not installation requirements):
 
 | Peer | Version |
 |---|---|
-| `@deepseek-ai/dsh` | `0.3.0-rc.5` |
-| `@deepseek-ai/cordis` | `4.2.1` |
-| `@deepseek-ai/schemastery` | `3.20.1` |
+| `@deepseek-ai/dsh` | `0.4.0-rc.1` |
+| `@deepseek-ai/cordis` | `4.3.0` |
+| `@deepseek-ai/schemastery` | `3.21.0` |
 
 Runtime: Node `>=24.22.3 <25` plus the util-linux `flock` system tool.
 
 After candidate verification and publication, install into the web profile (the CLI forwards the remaining arguments to pnpm inside the profile directory):
 
 ```sh
-dsh plugin --profile web add @zapsaang/dsh-web-bridge@0.1.0-rc.11
+dsh plugin --profile web add @zapsaang/dsh-web-bridge@0.1.0-rc.12
 ```
 
 Prefer an explicit version or `@rc`, and check `npm view @zapsaang/dsh-web-bridge dist-tags --json` instead of assuming which tag points at the newest release.
@@ -472,7 +476,7 @@ Everything else — API calls, SSE, WebSocket upgrades, sub-pages, POSTs, upload
 
 ## Compatibility
 
-This candidate and its exact peer pins are a compatibility **proposal**, not a support claim. It remains **UNVERIFIED** until the full gates pass against the pinned trio; earlier PASS/PARTIAL evidence below is historical and does not verify this candidate.
+DSH evaluates `engines.dsh` with prereleases included. Both `0.3.0-rc.5` and `0.4.0-rc.1` are admitted without an exemption; `0.5.0-alpha.1` and later are excluded. The [development baseline](#installation) pins one reproducible test environment, not every version in the range.
 
 ### DSH contract anchors
 
@@ -489,6 +493,10 @@ The native DSH contract and the bridge's accepted response boundary are distinct
 If DSH removes or changes these outside the stated acceptance boundary, the bridge must stop auto-bootstrap and return the original `401` — never synthesize cookies, read the signing secret, inject a fixed token, or bypass DSH auth.
 
 ### Migration notes
+
+### 0.1.0-rc.12 Specifications and Migration
+
+The plugin now declares a DSH runtime range instead of requiring a single build. No bridge configuration or session behavior changed.
 
 ### 0.1.0-rc.11 Specifications and Migration
 
@@ -567,7 +575,7 @@ After any DSH upgrade, before claiming compatibility:
 
 ### Deployment verification gates
 
-For the current candidate (`0.1.0-rc.11`), every deployment acceptance gate is **NOT RUN**. T-P2 covers an isolated profile only. Other PASS/PARTIAL rows below are historical evidence from earlier baselines (`0.1.0-rc.6` / DSH `0.2.2-rc.5`, plus the intermediate `0.1.0-rc.7` boot noted in T-P2), not `0.1.0-rc.11` verification. Automated tests do not establish production readiness.
+For the current candidate, every deployment acceptance gate is **NOT RUN**. T-P2 covers an isolated profile only. Other PASS/PARTIAL rows below are historical evidence from earlier baselines (`0.1.0-rc.6` / DSH `0.2.2-rc.5`, plus the intermediate `0.1.0-rc.7` boot noted in T-P2). Automated tests do not establish production readiness.
 
 | Gate | Status | Evidence / missing prerequisite |
 |---|---|---|

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
 // §14.7 T-P4 (manifest half): the published manifest must carry the exact
-// engines / exports / types / dsh.bundle.patch / pinned peer contract from
+// engines / exports / types / dsh.bundle.patch / peer contract from
 // §10.2-§10.3, and the exports map must resolve to real built artifacts whose
 // module surface matches the Cordis plugin shape.
 
@@ -14,7 +15,7 @@ interface Manifest {
   exports: Record<string, { types: string; default: string }>;
   files: string[];
   dsh: { bundle: { patch: string[] } };
-  engines: { node: string };
+  engines: { node: string; dsh: string };
   peerDependencies: Record<string, string>;
   devDependencies: Record<string, string>;
   dependencies?: Record<string, string>;
@@ -66,21 +67,35 @@ test('T-P4: bundle metadata declares exactly the shipped patch file', () => {
 
 const EXACT_PEER_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:alpha|rc)\.(?:0|[1-9]\d*))?$/;
 
-test('T-P4: peer dependencies are an exact pinned trio synchronized with devDependencies and README', () => {
+test('T-P4: DSH admits supported runtimes without exemptions and rejects out-of-range versions', async () => {
+  // Given the real runtime's compatibility evaluator
+  const installed = createRequire(import.meta.resolve('@deepseek-ai/dsh/package.json'));
+  const boot = await import(installed.resolve('@deepseek-ai/dsh-app-boot'));
+  const json = manifest();
+  // When / Then
+  for (const version of ['0.3.0-alpha.1', '0.3.0-rc.5', '0.3.0', '0.4.0-rc.1', '0.4.99']) {
+    assert.equal(boot.evaluatePluginCompatibility(json, {}, version), undefined, version);
+  }
+  for (const version of ['0.2.99', '0.5.0-alpha.1', '0.5.0-rc.1', '0.5.0', '1.0.0']) {
+    assert.deepEqual(boot.evaluatePluginCompatibility(json, {}, version)?.requirements,
+      { 'engines.dsh': json.engines.dsh }, version);
+  }
+});
+
+test('T-P4: peer dependencies declare ranges and README tracks the exact development baseline', () => {
   // Given / When
   const json = manifest();
   const readme = readFileSync('README.md', 'utf8');
   // Then
-  assert.deepEqual(
-    Object.keys(json.peerDependencies).sort(),
-    ['@deepseek-ai/cordis', '@deepseek-ai/dsh', '@deepseek-ai/schemastery'],
-  );
+  assert.deepEqual(json.peerDependencies, {
+    '@deepseek-ai/cordis': '^4.2.0',
+    '@deepseek-ai/dsh': '~0.3.0-0 || ~0.4.0-0',
+    '@deepseek-ai/schemastery': '^3.20.0',
+  });
   for (const name of ['@deepseek-ai/dsh', '@deepseek-ai/cordis', '@deepseek-ai/schemastery'] as const) {
-    const version = json.peerDependencies[name];
+    const version = json.devDependencies[name];
     assert.ok(typeof version === 'string' && EXACT_PEER_VERSION.test(version),
-      `peerDependencies[${name}] must be an exact version, got ${String(version)}`);
-    assert.equal(json.devDependencies[name], version,
-      `devDependencies[${name}] must stay synchronized with peerDependencies`);
+      `devDependencies[${name}] must be an exact version, got ${String(version)}`);
     assert.ok(readme.includes(`| \`${name}\` | \`${version}\` |`),
       `README.md peer table must declare ${name} ${version}`);
   }

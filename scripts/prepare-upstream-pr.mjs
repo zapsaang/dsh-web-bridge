@@ -105,7 +105,7 @@ const updateReadmeReleaseMetadata = (readmeText, currentVersion, nextVersion, ta
       '',
       sectionHeader,
       '',
-      `Version \`${nextVersion}\` advances the pinned compatibility baseline to \`@deepseek-ai/dsh\` \`${targetDsh}\` (with Cordis \`${cordisVer}\` and Schemastery \`${schemasteryVer}\`) via automated upstream synchronization.`,
+      `Version \`${nextVersion}\` advances the test baseline to \`@deepseek-ai/dsh\` \`${targetDsh}\` (with Cordis \`${cordisVer}\` and Schemastery \`${schemasteryVer}\`) via automated upstream synchronization.`,
       '',
     ].join('\n');
 
@@ -159,8 +159,8 @@ const main = async () => {
 
   const pkgRaw = readFileSync(pkgPath, 'utf8');
   const manifest = JSON.parse(pkgRaw);
-  const currentDshRaw = manifest.peerDependencies?.[DSH_PKG];
-  assert.ok(currentDshRaw, `package.json missing peerDependencies.${DSH_PKG}`);
+  const currentDshRaw = manifest.devDependencies?.[DSH_PKG];
+  assert.ok(currentDshRaw, `package.json missing devDependencies.${DSH_PKG}`);
   const currentDsh = parseVersion(currentDshRaw);
   assert.ok(currentDsh !== null, `invalid current DSH version ${currentDshRaw}`);
 
@@ -219,10 +219,10 @@ const main = async () => {
       throw new Error(`sync-dsh-baseline exited with code ${syncRes.status}`);
     }
 
-    // 2. Read newly synced manifest (peerDependencies have been upgraded)
+    // 2. Read the exact test baseline, not the public peer ranges.
     const syncedManifest = JSON.parse(readFileSync(pkgPath, 'utf8'));
-    const cordisVer = syncedManifest.peerDependencies[CORDIS_PKG];
-    const schemasteryVer = syncedManifest.peerDependencies[SCHEMASTERY_PKG];
+    const cordisVer = syncedManifest.devDependencies[CORDIS_PKG];
+    const schemasteryVer = syncedManifest.devDependencies[SCHEMASTERY_PKG];
 
     // 3. Bump version in package.json
     syncedManifest.version = nextPluginVersion;
@@ -264,7 +264,7 @@ const main = async () => {
       `Upstream **\`@deepseek-ai/dsh\`** released a new baseline version: **\`${targetDsh.raw}\`**.`,
       '',
       '### 📦 Changes Included',
-      `- Advanced \`@deepseek-ai/dsh\` to \`${targetDsh.raw}\` in \`peerDependencies\` and \`devDependencies\`.`,
+      `- Advanced the \`@deepseek-ai/dsh\` test baseline to \`${targetDsh.raw}\` in \`devDependencies\`, preserving public compatibility ranges.`,
       `- Bumped plugin version to **\`${nextPluginVersion}\`**.`,
       '- Refreshed `pnpm-lock.yaml` with resolved Cordis and Schemastery peer dependencies.',
       '- Updated documentation (`README.md` and `MAINTAINING.md`).',

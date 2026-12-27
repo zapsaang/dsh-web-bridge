@@ -213,7 +213,6 @@ const updateReadmePeerTable = (readmeText, trio) => {
 
 const isAlreadySynchronized = (manifest, readmeText, trio) => {
   for (const name of PEER_KEYS) {
-    if (manifest.peerDependencies?.[name] !== trio[name]) return false;
     if (manifest.devDependencies?.[name] !== trio[name]) return false;
     if (!readmeText.includes(`| \`${name}\` | \`${trio[name]}\` |`)) return false;
   }
@@ -292,7 +291,7 @@ const main = async () => {
     `invalid registry URL ${String(registry)}`);
   const baseUrl = registry.replace(/\/+$/, '');
 
-  const currentDshRaw = manifest.peerDependencies?.[DSH_PKG];
+  const currentDshRaw = manifest.devDependencies?.[DSH_PKG];
   const currentDsh = typeof currentDshRaw === 'string' ? parseVersion(currentDshRaw) : null;
   const targetDsh = await resolveTargetDshVersion(baseUrl, options);
 
@@ -320,10 +319,9 @@ const main = async () => {
   }
 
   const nextManifest = structuredClone(manifest);
-  nextManifest.peerDependencies ??= {};
+  // Public compatibility is reviewed separately from the exact test baseline.
   nextManifest.devDependencies ??= {};
   for (const name of PEER_KEYS) {
-    nextManifest.peerDependencies[name] = trio[name];
     nextManifest.devDependencies[name] = trio[name];
   }
 

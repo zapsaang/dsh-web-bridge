@@ -119,7 +119,7 @@ const createFixture = (t: TestContext, options: FixtureOptions = {}): {
     publishConfig: { registry: 'https://registry.npmjs.org/' },
     peerDependencies: {
       '@deepseek-ai/cordis': cordis,
-      '@deepseek-ai/dsh': dsh,
+      '@deepseek-ai/dsh': '>=0.2.2-0 <0.3.0-0',
       '@deepseek-ai/schemastery': schemastery,
     },
     devDependencies: {
@@ -179,7 +179,7 @@ const createFixture = (t: TestContext, options: FixtureOptions = {}): {
   writeFileSync(join(appBootDir, 'index.js'), [
     'export function evaluatePluginCompatibility(manifest, _exemptions, runtimeVersion) {',
     "  const req = manifest.peerDependencies?.['@deepseek-ai/dsh'];",
-    '  if (req === runtimeVersion) return undefined;',
+    "  if (req === '>=0.2.2-0 <0.3.0-0' && runtimeVersion.startsWith('0.2.2-rc.')) return undefined;",
     "  return { name: manifest.name, version: manifest.version, runtimeVersion, requirements: { '@deepseek-ai/dsh': req }, exempted: false };",
     '}',
     '',
@@ -252,7 +252,7 @@ test('sync-dsh-baseline discovers newest tag across latest/next, resolves peers,
     peerDependencies: Record<string, string>;
     devDependencies: Record<string, string>;
   };
-  assert.equal(updatedPkg.peerDependencies['@deepseek-ai/dsh'], '0.2.2-rc.2');
+  assert.equal(updatedPkg.peerDependencies['@deepseek-ai/dsh'], '>=0.2.2-0 <0.3.0-0');
   assert.equal(updatedPkg.devDependencies['@deepseek-ai/dsh'], '0.2.2-rc.2');
   assert.equal(updatedPkg.peerDependencies['@deepseek-ai/cordis'], '4.1.0');
   assert.equal(updatedPkg.peerDependencies['@deepseek-ai/schemastery'], '3.19.0');
