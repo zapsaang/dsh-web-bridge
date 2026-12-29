@@ -42,7 +42,7 @@ Run the formal entry on a privileged Linux runner before packing, not as a skipp
 
 ### Current candidate checks
 
-The working candidate is `0.1.0-rc.12`. DSH uses `engines.dsh` for admission, including prereleases. The DSH npm peer uses separate comparator sets so npm accepts both 0.3.0 and 0.4.0 RCs. Review these ranges together. Upstream sync updates the exact `devDependencies` baseline and README table, not the public ranges. An out-of-range runtime must fail app-boot verification, not receive an exemption.
+The working candidate is `0.1.0-rc.13`. DSH uses `engines.dsh` for admission, including prereleases. The DSH npm peer uses separate comparator sets so npm accepts both 0.3.0 and 0.4.0 RCs. Review these ranges together. Upstream sync updates the exact `devDependencies` baseline and README table, not the public ranges. An out-of-range runtime must fail app-boot verification, not receive an exemption.
 
 The focused runtime/manifest/deployment-documentation checks are:
 
@@ -78,8 +78,8 @@ The sync command compares `latest`/`next` by default; add `--version <version>` 
 
 ```sh
 npm pack                                              # real tarball
-tar -tzf ./zapsaang-dsh-web-bridge-0.1.0-rc.12.tgz    # inspect contents
-npm publish ./zapsaang-dsh-web-bridge-0.1.0-rc.12.tgz --dry-run --tag rc --access public --registry https://registry.npmjs.org/
+tar -tzf ./zapsaang-dsh-web-bridge-0.1.0-rc.13.tgz    # inspect contents
+npm publish ./zapsaang-dsh-web-bridge-0.1.0-rc.13.tgz --dry-run --tag rc --access public --registry https://registry.npmjs.org/
 ```
 
 Do not pass `--provenance` locally; provenance comes from CI OIDC only, and a dry run is not proof of authentication or provenance. Per the npm docs, a relative tarball/folder package-spec must begin with an explicit `./` prefix; absolute paths are also accepted.
@@ -170,13 +170,13 @@ Once the package exists, configure the Trusted Publisher on the `@zapsaang/dsh-w
 
 ### Release workflow (`.github/workflows/publish.yml`)
 
-- Two triggers: pushing a tag named `v<version>` (for example `v0.1.0-rc.12`) publishes automatically, and manual `workflow_dispatch` stays available. Dispatch inputs: `expected_version` (required, must match `package.json`, format `X.Y.Z-(alpha|rc).N`) and `publish` (boolean, default `false`). A tag trigger always publishes; a dispatch publishes only with `publish: true` on `refs/heads/main`.
+- Two triggers: pushing a tag named `v<version>` (for example `v0.1.0-rc.13`) publishes automatically, and manual `workflow_dispatch` stays available. Dispatch inputs: `expected_version` (required, must match `package.json`, format `X.Y.Z-(alpha|rc).N`) and `publish` (boolean, default `false`). A tag trigger always publishes; a dispatch publishes only with `publish: true` on `refs/heads/main`.
 - The tag name is the single source of truth for the version. The version-resolution step strips an optional `v` prefix, exports it as `EXPECTED_VERSION`, and `scripts/check-release.mjs` then requires the ref to be either `refs/heads/main` or a tag naming exactly that version, plus a manifest carrying the same version. Tag-only glob filters (`v*`) are deliberate: Actions branch/tag filters are globs, not regexes, so the strict `X.Y.Z-(alpha|rc).N` check lives in the guard.
 
 ```sh
 git switch main && git pull --ff-only
-git tag -a v0.1.0-rc.12 -m "0.1.0-rc.12"
-git push origin v0.1.0-rc.12
+git tag -a v0.1.0-rc.13 -m "0.1.0-rc.13"
+git push origin v0.1.0-rc.13
 ```
 
 - The tag must point at a commit that is already on `main`: `verify` re-checks ancestry with `git merge-base --is-ancestor` against `origin/main`, which is why its checkout uses `fetch-depth: 0`. It must also contain the workflow file you intend to run — a tag on an older commit runs that commit's workflow revision.
@@ -192,15 +192,15 @@ npm dist-tag add @zapsaang/dsh-web-bridge@<version> latest
 
 - There is no GitHub Environment, so a tag push publishes **unattended** — no approval step, matching the tag-triggered OIDC setup in the other `zapsaang` npm packages. The gates on this path are the deliberate tag push itself, job `verify`, and the release guard's requirement that the tag name equals the reviewed `package.json` version. Restoring a required-reviewer gate means re-adding `environment: npm` here, setting the same environment in the npm Trusted Publisher config, and allowing the `v*` tag pattern under that environment's "Deployment branches and tags" — a `main`-only rule there blocks a tag-triggered job before OIDC runs.
 - Automatic provenance applies only when **both** the GitHub repository and the npm package are public.
-- After an authorized publish, verify separately, e.g. for `0.1.0-rc.12`:
+- After an authorized publish, verify separately, e.g. for `0.1.0-rc.13`:
 
 ```sh
-npm view @zapsaang/dsh-web-bridge@0.1.0-rc.12 version dist.attestations --json
+npm view @zapsaang/dsh-web-bridge@0.1.0-rc.13 version dist.attestations --json
 npm view @zapsaang/dsh-web-bridge dist-tags --json
 ```
 
-  and inspect the version page (https://www.npmjs.com/package/@zapsaang/dsh-web-bridge/v/0.1.0-rc.12) for the provenance indicator. The `promote-latest` job records the current `latest`, the released version, and the move/skip reason in the run summary; `npm view @zapsaang/dsh-web-bridge dist-tags --json` is the registry-side check.
+  and inspect the version page (https://www.npmjs.com/package/@zapsaang/dsh-web-bridge/v/0.1.0-rc.13) for the provenance indicator. The `promote-latest` job records the current `latest`, the released version, and the move/skip reason in the run summary; `npm view @zapsaang/dsh-web-bridge dist-tags --json` is the registry-side check.
 
 ### Installing from npm
 
-Check what actually exists: `npm view @zapsaang/dsh-web-bridge dist-tags --json`. Prefer explicit versions (`@zapsaang/dsh-web-bridge@0.1.0-rc.12`) or `@rc`; on a first publication the tag layout can vary, so inspect the registry rather than assuming `latest` exists or that `alpha` can never point at the newest version. `latest` is moved forward automatically by CI within the same channel or one-way along `alpha -> rc -> stable`, and never downgrades channels automatically; moving backwards across channels requires a manual maintainer action.
+Check what actually exists: `npm view @zapsaang/dsh-web-bridge dist-tags --json`. Prefer explicit versions (`@zapsaang/dsh-web-bridge@0.1.0-rc.13`) or `@rc`; on a first publication the tag layout can vary, so inspect the registry rather than assuming `latest` exists or that `alpha` can never point at the newest version. `latest` is moved forward automatically by CI within the same channel or one-way along `alpha -> rc -> stable`, and never downgrades channels automatically; moving backwards across channels requires a manual maintainer action.
